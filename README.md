@@ -179,7 +179,7 @@ python scripts/build.py --allow-non-windows --no-zip --dist-dir /tmp/translate_d
 - `Helsinki-NLP/opus-mt-zh-en` 是句级离线模型，质量不适合要求母语级润色的正式文书；专业术语请写进 `glossary.json`。
 - 模型许可证为 **CC-BY-4.0**，对外分发请保留 `THIRD_PARTY_NOTICES.txt` 中的署名信息。
 - 未签名的 PyInstaller exe 在部分 Windows 机器上可能触发 SmartScreen 或杀毒软件误报，首次运行需选择“更多信息 → 仍要运行”或加入信任区。
-- 本机开发环境为 macOS：已完成逻辑测试、真实模型测试，以及 macOS 上的 PyInstaller `--onedir` 打包与冻结程序冒烟验证；Windows 上的构建与打包后 exe 冒烟测试需通过 GitHub Actions 的 `windows-latest` 工作流执行（首次推送后请确认该步骤为绿色）。
+- 本机开发环境为 macOS：已完成逻辑测试、真实模型测试，以及 macOS 上的 PyInstaller `--onedir` 打包与冻结程序冒烟验证；Windows 上的构建、打包后 exe 冒烟测试与 Artifact 上传已通过 GitHub Actions `windows-latest` 工作流验证（run `49335132282`）。
 
 ## 模型与依赖版本
 
