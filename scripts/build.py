@@ -91,11 +91,51 @@ def _run_tests(model_dir: Path) -> None:
     )
 
 
+def _extra_runtime_binaries() -> list[tuple[Path, str]]:
+    """Collect DLLs from sibling *.libs directories that must sit in _internal/.
+
+    The sentencepiece Windows wheel stores msvcp140-*.dll and vcomp140-*.dll in
+    site-packages/sentencepiece.libs. PyInstaller preserves that subdirectory
+    inside _internal/, where the Windows loader does not look when importing
+    _sentencepiece.pyd. Adding them explicitly to the top-level directory fixes
+    "DLL load failed while importing _sentencepiece".
+    """
+    extras: list[tuple[Path, str]] = []
+    spec = importlib.util.find_spec("sentencepiece")
+    if spec is None or not spec.origin:
+        return extras
+    site_packages = Path(spec.origin).resolve().parent.parent
+    libs_dir = site_packages / "sentencepiece.libs"
+    if not libs_dir.is_dir():
+        return extras
+    for pattern in ("*.dll", "*.so*", "*.dylib"):
+        for library in sorted(libs_dir.glob(pattern)):
+            if library.is_file():
+                extras.append((library, "."))
+    return extras
+
+
+def _ensure_extra_runtime_binaries(app_dir: Path, extras: list[tuple[Path, str]]) -> None:
+    internal_dir = app_dir / "_internal"
+    if not internal_dir.is_dir():
+        return
+    for library, _ in extras:
+        target = internal_dir / library.name
+        if not target.exists():
+            shutil.copy2(library, target)
+
+
 def _run_pyinstaller(dist_dir: Path, work_dir: Path) -> Path:
     pyinstaller_work = work_dir / "pyinstaller"
     spec_dir = work_dir / "spec"
     pyinstaller_work.mkdir(parents=True, exist_ok=True)
     spec_dir.mkdir(parents=True, exist_ok=True)
+    extra_binaries = _extra_runtime_binaries()
+    if extra_binaries:
+        print(
+            "[package] 额外收集运行时库到 _internal/: "
+            + ", ".join(library.name for library, _ in extra_binaries)
+        )
 
     command = [
         sys.executable,
@@ -128,6 +168,8 @@ def _run_pyinstaller(dist_dir: Path, work_dir: Path) -> Path:
     ]
     for module in EXCLUDED_MODULES[2:]:
         command.extend(["--exclude-module", module])
+    for library, destination in extra_binaries:
+        command.extend(["--add-binary", f"{library}{os.pathsep}{destination}"])
     command.append(str(ROOT / "src" / "translator.py"))
 
     print("[package] 运行 PyInstaller --onedir ...")
@@ -136,6 +178,7 @@ def _run_pyinstaller(dist_dir: Path, work_dir: Path) -> Path:
     app_dir = dist_dir / APP_NAME
     if not app_dir.is_dir():
         raise RuntimeError(f"PyInstaller 未生成预期目录: {app_dir}")
+    _ensure_extra_runtime_binaries(app_dir, extra_binaries)
     return app_dir
 
 

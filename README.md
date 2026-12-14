@@ -169,6 +169,7 @@ python scripts/build.py --allow-non-windows --no-zip --dist-dir /tmp/translate_d
 - **无中文工作簿**：不加载模型、不重写 Excel，直接复制原文件为 `<原名>_EN.xlsx`。
 - **路径兼容**：冻结后从 `sys.executable` 所在目录查找 `models/zh-en` 和 `glossary.json`；源码运行时从项目根目录查找。
 - **中文路径安全**：模型文件先由 Python 以字节读入，再通过 `CTranslate2(files=...)` 和 `SentencePieceProcessor(model_proto=...)` 在内存中加载，避免 Windows 下 C++ 库直接打开中文/空格路径时可能出现的编码问题。
+- **Windows DLL 收集**：`sentencepiece` 的 Windows wheel 依赖 `sentencepiece.libs/` 里的 `msvcp140-*.dll`、`vcomp140-*.dll`，构建脚本会额外把它们放到 `_internal/` 顶层，避免冻结后导入 `_sentencepiece` 时报 `DLL load failed`。
 
 ## 已知限制
 
