@@ -1,0 +1,29 @@
+# Virtual environments
+.venv/
+.venv-build/
+venv/
+
+# Python caches
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+
+# Build outputs
+build/
+dist/
+*.spec
+*.egg-info/
+
+# Converted model weights (built by scripts/prepare_model.py or CI)
+models/
+/models/
+
+# Local glossary (glossary.example.json is tracked)
+glossary.json
+
+# Test / smoke artifacts
+smoke*.xlsx
+*_EN.xlsx
+.DS_Store
+Thumbs.db

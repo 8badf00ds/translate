@@ -1,0 +1,45 @@
+Third-party notices
+===================
+
+This package bundles or uses the following third-party components:
+
+1. Helsinki-NLP/opus-mt-zh-en (translation model)
+   - Source: https://huggingface.co/Helsinki-NLP/opus-mt-zh-en
+   - Revision used at build time: cf109095479db38d6df799875e34039d4938aaa6
+   - License: Creative Commons Attribution 4.0 International (CC-BY-4.0)
+   - The model is converted to CTranslate2 int8 format for offline CPU inference.
+
+2. CTranslate2
+   - Source: https://github.com/OpenNMT/CTranslate2
+   - License: MIT
+
+3. SentencePiece
+   - Source: https://github.com/google/sentencepiece
+   - License: Apache-2.0
+
+4. openpyxl
+   - Source: https://openpyxl.readthedocs.io/
+   - License: MIT
+
+5. et-xmlfile
+   - Source: https://et-xmlfile.readthedocs.io/
+   - License: MIT
+
+6. NumPy
+   - Source: https://numpy.org/
+   - License: BSD-3-Clause
+
+7. PyYAML
+   - Source: https://pyyaml.org/
+   - License: MIT
+
+8. Python
+   - Source: https://www.python.org/
+   - License: Python Software Foundation License Version 2
+
+9. PyInstaller (used to create the portable package)
+   - Source: https://pyinstaller.org/
+   - License: GPL-2.0-or-later with a special exception for bundled applications
+
+If you redistribute this package, please keep this notice and the model's
+CC-BY-4.0 attribution.

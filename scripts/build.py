@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+"""Build the portable ExcelTranslator package with PyInstaller --onedir.
+
+Both build_win.bat and the GitHub Actions workflow call this script so the
+packaging logic lives in one place.
+"""
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import os
+import platform
+import shutil
+import struct
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SCRIPTS_DIR = ROOT / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+from prepare_model import DEFAULT_OUTPUT_DIR as DEFAULT_MODEL_DIR, ensure_model, is_model_ready
+
+APP_NAME = "ExcelTranslator"
+RUNTIME_PACKAGES = ("ctranslate2", "sentencepiece", "openpyxl", "PyInstaller")
+# Build-time-only packages that must never leak into the portable runtime.
+EXCLUDED_MODULES = (
+    "torch",
+    "transformers",
+    "huggingface_hub",
+    "tokenizers",
+    "safetensors",
+    "tensorflow",
+    "matplotlib",
+    "pandas",
+    "scipy",
+    "PIL",
+    "tkinter",
+    "IPython",
+    "pytest",
+)
+
+
+def _configure_console() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(errors="replace")
+        except Exception:
+            pass
+
+
+def _dir_size_mb(path: Path) -> float:
+    total = sum(item.stat().st_size for item in path.rglob("*") if item.is_file())
+    return total / (1024 * 1024)
+
+
+def _check_environment(allow_non_windows: bool) -> None:
+    if sys.version_info < (3, 11):
+        raise RuntimeError("需要 Python 3.11 或更高版本（torch 2.15 / transformers 5.x 的最低要求）。")
+    if struct.calcsize("P") * 8 != 64:
+        raise RuntimeError("需要 64 位 Python；请安装 64 位（x64）Python 3.11。")
+    if platform.system() != "Windows" and not allow_non_windows:
+        raise RuntimeError(
+            "PyInstaller 不支持交叉编译，Windows 绿色包必须在 Windows 上构建。\n"
+            "请在 Windows 上运行 build_win.bat，或使用 GitHub Actions 的 windows-latest 工作流；\n"
+            "仅做本机冒烟验证时可加 --allow-non-windows（产物不是 Windows exe）。"
+        )
+    missing = [name for name in RUNTIME_PACKAGES if importlib.util.find_spec(name) is None]
+    if missing:
+        raise RuntimeError(
+            "缺少构建/运行依赖: "
+            + ", ".join(missing)
+            + "\n请先执行: python -m pip install -r requirements-build.txt"
+        )
+
+
+def _run_tests(model_dir: Path) -> None:
+    print("[test] 运行自动化测试（逻辑测试 + 真实模型 smoke test）...")
+    env = os.environ.copy()
+    env["EXCEL_TRANSLATOR_MODEL_DIR"] = str(model_dir)
+    subprocess.run(
+        [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-t", ".", "-v"],
+        cwd=str(ROOT),
+        env=env,
+        check=True,
+    )
+
+
+def _run_pyinstaller(dist_dir: Path, work_dir: Path) -> Path:
+    pyinstaller_work = work_dir / "pyinstaller"
+    spec_dir = work_dir / "spec"
+    pyinstaller_work.mkdir(parents=True, exist_ok=True)
+    spec_dir.mkdir(parents=True, exist_ok=True)
+
+    command = [
+        sys.executable,
+        "-m",
+        "PyInstaller",
+        "--noconfirm",
+        "--clean",
+        "--onedir",
+        "--console",
+        "--name",
+        APP_NAME,
+        "--distpath",
+        str(dist_dir),
+        "--workpath",
+        str(pyinstaller_work),
+        "--specpath",
+        str(spec_dir),
+        "--collect-binaries",
+        "ctranslate2",
+        "--collect-data",
+        "ctranslate2",
+        "--collect-data",
+        "sentencepiece",
+        "--hidden-import",
+        "ctranslate2._ext",
+        "--exclude-module",
+        "torch",
+        "--exclude-module",
+        "transformers",
+    ]
+    for module in EXCLUDED_MODULES[2:]:
+        command.extend(["--exclude-module", module])
+    command.append(str(ROOT / "src" / "translator.py"))
+
+    print("[package] 运行 PyInstaller --onedir ...")
+    print("          " + " ".join(command))
+    subprocess.run(command, cwd=str(ROOT), check=True)
+    app_dir = dist_dir / APP_NAME
+    if not app_dir.is_dir():
+        raise RuntimeError(f"PyInstaller 未生成预期目录: {app_dir}")
+    return app_dir
+
+
+def _copy_assets(app_dir: Path, model_dir: Path) -> None:
+    print("[package] 复制模型、术语表与使用说明 ...")
+    target_model_dir = app_dir / "models" / "zh-en"
+    if target_model_dir.exists():
+        shutil.rmtree(target_model_dir)
+    shutil.copytree(
+        model_dir,
+        target_model_dir,
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store"),
+    )
+
+    local_glossary = ROOT / "glossary.json"
+    example_glossary = ROOT / "glossary.example.json"
+    glossary_source = local_glossary if local_glossary.is_file() else example_glossary
+    shutil.copy2(glossary_source, app_dir / "glossary.json")
+    shutil.copy2(example_glossary, app_dir / "glossary.example.json")
+
+    for name in ("使用说明.txt", "THIRD_PARTY_NOTICES.txt"):
+        source = ROOT / name
+        if source.is_file():
+            shutil.copy2(source, app_dir / name)
+
+    # Remove macOS metadata files that may have been copied from the repo.
+    for junk in app_dir.rglob(".DS_Store"):
+        junk.unlink(missing_ok=True)
+
+
+def _make_zip(dist_dir: Path, app_dir: Path, zip_name: str) -> Path:
+    zip_path = dist_dir / zip_name
+    if zip_path.exists():
+        zip_path.unlink()
+    base_name = zip_path.with_suffix("") if zip_path.suffix.lower() == ".zip" else zip_path
+    archive = shutil.make_archive(
+        str(base_name), "zip", root_dir=str(dist_dir), base_dir=app_dir.name
+    )
+    return Path(archive)
+
+
+def main(argv: list[str] | None = None) -> int:
+    _configure_console()
+    parser = argparse.ArgumentParser(description="构建 ExcelTranslator 便携绿色包。")
+    parser.add_argument("--dist-dir", type=Path, default=ROOT / "dist", help="输出目录（默认 dist/）")
+    parser.add_argument("--work-dir", type=Path, default=ROOT / "build", help="PyInstaller 临时目录")
+    parser.add_argument("--model-dir", type=Path, default=DEFAULT_MODEL_DIR, help="CTranslate2 模型目录")
+    parser.add_argument("--skip-tests", action="store_true", help="跳过自动化测试")
+    parser.add_argument("--skip-model", action="store_true", help="不下载/转换模型，要求模型已存在")
+    parser.add_argument("--force-model", action="store_true", help="强制重新下载并转换模型")
+    parser.add_argument("--no-zip", action="store_true", help="只生成目录，不压缩 zip")
+    parser.add_argument("--zip-name", default=None, help="zip 文件名（默认 Windows: ExcelTranslator-win-x64.zip）")
+    parser.add_argument(
+        "--allow-non-windows",
+        action="store_true",
+        help="仅用于非 Windows 机器的本机冒烟验证（产物不是 Windows exe）",
+    )
+    args = parser.parse_args(argv)
+
+    try:
+        _check_environment(args.allow_non_windows)
+        model_dir = args.model_dir.resolve()
+        if args.skip_model:
+            if not is_model_ready(model_dir):
+                raise RuntimeError(f"模型不存在或不完整: {model_dir}")
+            print(f"[model] 使用已有模型: {model_dir}")
+        else:
+            ensure_model(model_dir, force=args.force_model)
+
+        if not args.skip_tests:
+            _run_tests(model_dir)
+
+        dist_dir = args.dist_dir.resolve()
+        work_dir = args.work_dir.resolve()
+        dist_dir.mkdir(parents=True, exist_ok=True)
+        work_dir.mkdir(parents=True, exist_ok=True)
+        app_dir = _run_pyinstaller(dist_dir, work_dir)
+        _copy_assets(app_dir, model_dir)
+
+        folder_mb = _dir_size_mb(app_dir)
+        print(f"[done] 绿色目录: {app_dir}（{folder_mb:.1f} MB）")
+
+        if not args.no_zip:
+            if args.zip_name:
+                zip_name = args.zip_name
+            elif platform.system() == "Windows":
+                zip_name = "ExcelTranslator-win-x64.zip"
+            else:
+                zip_name = f"ExcelTranslator-{sys.platform}-{platform.machine()}.zip"
+            zip_path = _make_zip(dist_dir, app_dir, zip_name)
+            print(f"[done] 压缩包: {zip_path}（{zip_path.stat().st_size / (1024 * 1024):.1f} MB）")
+    except subprocess.CalledProcessError as exc:
+        print(f"[错误] 子进程执行失败（退出码 {exc.returncode}）。", file=sys.stderr)
+        return 1
+    except Exception as exc:
+        print(f"[错误] {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

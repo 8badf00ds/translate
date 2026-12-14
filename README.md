@@ -1,0 +1,187 @@
+# ExcelTranslator
+
+离线 Excel 表格中译英工具：把 `.xlsx` 拖到 `ExcelTranslator.exe` 上，自动把表格里含中文的文本单元格翻译为英文，输出 `<原文件名>_EN.xlsx`。
+
+目标运行环境是 **Windows 10/11 x64**，**不需要安装 Python、不需要联网、不需要管理员权限**。交付物是一个解压即用的绿色文件夹（zip 压缩包）。
+
+## 功能特性
+
+- 翻译引擎：`CTranslate2`（纯 CPU，int8 量化）+ `Helsinki-NLP/opus-mt-zh-en`，运行时不依赖 `torch` / `transformers`。
+- 拖拽交互：支持把一个或多个 `.xlsx` 拖到 exe 图标上；双击无参数时会提示把文件拖入窗口后按回车。
+- 精准过滤：只翻译包含中文的字符串单元格；跳过 `=` 开头的公式、纯英文、数字、日期、符号。
+- 多行保护：按 `\n` / `\r\n` 拆行，只翻译含中文的行，换行符和行首行尾空白保留。
+- 中英混杂：整行送入模型，不把中文单独抠出来翻译。
+- 全局去重 + 批处理：跨工作表按行去重，默认 `batch_size=32`；线程数按 CPU 核心数自动设置。
+- 可选术语表：读取程序目录下的 `glossary.json`，用占位符保护术语；如果模型把占位符弄丢或重复，会自动降级为“固定英文 + 分段翻译拼接”，保证术语生效。
+- 进度显示：控制台实时显示文件名、待翻译单元格数、去重后条目数、ASCII 进度条；结束或出错都会暂停等待按回车（CI 可用 `--no-pause`）。
+- 样式保留：使用 `openpyxl` 默认模式加载并原地改写 `cell.value`，保留字体、填充、边框、对齐、列宽、行高、合并单元格、公式和工作表结构。
+
+## 目录结构
+
+```text
+translate/
+├─ src/
+│  ├─ __init__.py
+│  └─ translator.py            # 核心翻译 + Excel 处理 + CLI 入口
+├─ scripts/
+│  ├─ prepare_model.py         # 下载 opus-mt-zh-en 并转 CTranslate2 int8
+│  └─ build.py                 # 共享构建脚本：测试 → PyInstaller onedir → 复制资源 → zip
+├─ tests/
+│  ├─ sample_builder.py        # 生成覆盖各类单元格/样式的演示工作簿
+│  ├─ test_translator.py       # 逻辑测试（假引擎，确定性断言）
+│  └─ test_real_model.py       # 真实模型 smoke test（模型不存在时自动跳过）
+├─ .github/workflows/build-win-x64.yml
+├─ build_win.bat               # Windows 本地一键构建
+├─ requirements-runtime.txt    # 运行时依赖（只有 ctranslate2 / sentencepiece / openpyxl）
+├─ requirements-build.txt      # 构建依赖（额外含 torch / transformers / huggingface_hub / pyinstaller）
+├─ glossary.example.json       # 术语表示例（构建时复制为输出目录的 glossary.json 并保留示例文件）
+├─ 使用说明.txt                 # 给最终用户的说明，会复制进绿色包
+├─ THIRD_PARTY_NOTICES.txt     # 第三方组件与模型许可说明
+└─ README.md
+```
+
+## 给最终用户的使用方式
+
+1. 解压 `ExcelTranslator-win-x64.zip`，得到 `ExcelTranslator/` 文件夹。
+2. 把 `.xlsx` 文件拖到 `ExcelTranslator.exe` 图标上（可一次拖多个）。
+3. 程序在原文件同目录生成 `<原文件名>_EN.xlsx`，结束后按回车退出。
+
+绿色包结构：
+
+```text
+ExcelTranslator/
+├─ ExcelTranslator.exe
+├─ _internal/                  # Python 运行时与依赖库
+├─ models/zh-en/               # model.bin / config.json / source.spm / target.spm 等
+├─ glossary.json               # 可选术语表
+├─ glossary.example.json       # 术语表示例
+├─ 使用说明.txt
+└─ THIRD_PARTY_NOTICES.txt
+```
+
+> 必须保留 `_internal/` 和 `models/`，不要只单独复制 exe。
+
+## 术语表 glossary.json
+
+格式为 JSON 对象（UTF-8 编码），键是原文，值是指定英文：
+
+```json
+{
+  "星河智算": "Galaxy Compute",
+  "发票抬头": "Invoice Title",
+  "华东大区": "East China Region",
+  "负责人": "Owner"
+}
+```
+
+- 文件位于 exe 同目录；不存在时自动跳过。
+- 匹配时按词长从长到短优先（`发票抬头` 优先于 `发票`）。
+- 占位符使用 `XQZ0QX` 这类纯 ASCII token；模型若丢失/重复占位符，会自动走分段翻译降级路径，术语仍保持固定英文。
+- JSON 写错时，命令行会打印警告并忽略术语表继续运行。
+
+## 在 GitHub Actions 上出 Windows 包（推荐）
+
+当前仓库已包含 `.github/workflows/build-win-x64.yml`，在 `windows-latest` 上自动完成：
+
+1. 安装 Python 3.11 x64 和 CPU 版 PyTorch；
+2. 下载 `Helsinki-NLP/opus-mt-zh-en` 并转换为 CTranslate2 int8；
+3. 运行全部测试（逻辑测试 + 真实模型测试）；
+4. 用 PyInstaller `--onedir` 打包，复制模型、术语表和使用说明；
+5. 对打包后的 `ExcelTranslator.exe` 做一次冒烟测试；
+6. 上传 `ExcelTranslator-win-x64.zip` Artifact。
+
+操作步骤：
+
+1. 把本项目推到 GitHub 仓库（`models/`、`dist/`、`build/` 已在 `.gitignore` 中，不会被提交）。
+2. 打开仓库的 **Actions** 页面，选择 **Build Windows x64 portable package**。
+3. 点击 **Run workflow**，选择分支后运行。
+4. 等待完成后，在本次运行页面底部下载 Artifact `ExcelTranslator-win-x64`（下载下来是一个外层 zip）。
+5. 解压外层 zip 得到 `ExcelTranslator-win-x64.zip`，再解压一次就是绿色目录 `ExcelTranslator/`，发给朋友即可。
+
+说明：
+
+- 工作流支持 `workflow_dispatch` 手动触发，也会在推送 `v*` 标签时触发。
+- 模型目录用 `actions/cache` 缓存，后续构建会跳过下载和转换。
+- 模型下载默认禁用 Xet（脚本内设置 `HF_HUB_DISABLE_XET=1`）；若网络访问 Hugging Face 困难，可在构建环境设置 `HF_ENDPOINT=https://hf-mirror.com`。
+
+## Windows 本地一键构建
+
+需要一台安装了 **64 位 Python 3.11** 的 Windows 10/11 电脑：
+
+```bat
+build_win.bat
+```
+
+脚本会：
+
+1. 创建隔离虚拟环境 `.venv-build`；
+2. 安装 CPU 版 PyTorch 和 `requirements-build.txt`；
+3. 调用 `scripts/build.py`：准备模型 → 运行测试 → PyInstaller `--onedir` 打包 → 复制模型与示例 `glossary.json` → 压缩；
+4. 输出：
+   - 绿色目录：`dist\ExcelTranslator\`
+   - 压缩包：`dist\ExcelTranslator-win-x64.zip`
+
+也可以向 `build_win.bat` 追加参数，例如 `build_win.bat --skip-tests`。
+
+## 开发与测试
+
+需要 64 位 Python 3.11（构建依赖 torch 2.15 / transformers 5.x 的最低要求）。
+
+```bash
+python -m venv .venv
+# Windows 上建议先装 CPU 版 torch：
+# python -m pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
+python -m pip install -r requirements-build.txt
+
+# 下载并转换模型到 models/zh-en（已存在可用模型时自动跳过）
+python scripts/prepare_model.py
+
+# 运行全部测试
+python -m unittest discover -s tests -t . -v
+
+# 直接以源码运行
+python src/translator.py --no-pause path/to/demo.xlsx
+
+# 本地打包（Windows 上可省略 --allow-non-windows）
+python scripts/build.py
+```
+
+- `tests/test_translator.py` 用确定性假引擎断言公式、纯英文、数字、日期、多行、重复去重、合并单元格、样式、术语表占位符与降级拼接、CLI 流程等。
+- `tests/test_real_model.py` 在 `models/zh-en` 存在时自动运行真实模型 smoke test；否则跳过。
+- 打包脚本显式排除 `torch`、`transformers`、`huggingface_hub` 等构建期包，避免它们进入运行时。
+
+### 本机（非 Windows）冒烟验证
+
+PyInstaller 不支持交叉编译，macOS/Linux 上不能用 `scripts/build.py` 直接产出 Windows exe。但可以用 `--allow-non-windows` 验证打包链路（产物是当前系统可执行文件，仅用于验证依赖是否齐全）：
+
+```bash
+python scripts/build.py --allow-non-windows --no-zip --dist-dir /tmp/translate_dist --work-dir /tmp/translate_build
+/tmp/translate_dist/ExcelTranslator/ExcelTranslator --no-pause /tmp/demo.xlsx
+```
+
+## 实现要点
+
+- **EOS 标记**：转换后的模型 `config.json` 中 `add_source_eos=false`，因此编码后手动追加 `</s>`；不加会导致模型输出严重重复。
+- **长行切分**：模型最大位置长度为 512，单行超过 480 个 source token 时会按句号/逗号切分并分批翻译，避免截断或质量下降；普通行保持整行送入。
+- **全局去重**：先拆行并去掉行首尾空白，按“行文本”去重，再批量翻译并映射回单元格；重复文本只翻一次。
+- **线程策略**：CPU 少于 12 核时 `intra_threads=min(cores, 8), inter_threads=1`；12 核及以上时 `inter_threads=2, intra_threads=min(8, cores//2)`。可用 `--intra-threads` / `--inter-threads` 覆盖。
+- **原子写入**：先写同目录临时文件再 `os.replace`，避免异常时留下半个输出文件。
+- **无中文工作簿**：不加载模型、不重写 Excel，直接复制原文件为 `<原名>_EN.xlsx`。
+- **路径兼容**：冻结后从 `sys.executable` 所在目录查找 `models/zh-en` 和 `glossary.json`；源码运行时从项目根目录查找。
+- **中文路径安全**：模型文件先由 Python 以字节读入，再通过 `CTranslate2(files=...)` 和 `SentencePieceProcessor(model_proto=...)` 在内存中加载，避免 Windows 下 C++ 库直接打开中文/空格路径时可能出现的编码问题。
+
+## 已知限制
+
+- `openpyxl` 不是对任意 xlsx 都“字节级无损”：它通常不保留图表、图片、形状、透视表、切片器；单元格内富文本 run 的局部格式也可能丢失。普通数据表、样式、合并单元格、公式没有问题。如果表格含图表/图片/透视表，请先复制测试。
+- 公式单元格整体跳过（包括公式字符串里的中文），不做公式内文本替换。
+- 只支持 `.xlsx`，不支持 `.xls` / `.xlsm` / `.csv`；工作表名称不翻译。
+- `Helsinki-NLP/opus-mt-zh-en` 是句级离线模型，质量不适合要求母语级润色的正式文书；专业术语请写进 `glossary.json`。
+- 模型许可证为 **CC-BY-4.0**，对外分发请保留 `THIRD_PARTY_NOTICES.txt` 中的署名信息。
+- 未签名的 PyInstaller exe 在部分 Windows 机器上可能触发 SmartScreen 或杀毒软件误报，首次运行需选择“更多信息 → 仍要运行”或加入信任区。
+- 本机开发环境为 macOS：已完成逻辑测试、真实模型测试，以及 macOS 上的 PyInstaller `--onedir` 打包与冻结程序冒烟验证；Windows 上的构建与打包后 exe 冒烟测试需通过 GitHub Actions 的 `windows-latest` 工作流执行（首次推送后请确认该步骤为绿色）。
+
+## 模型与依赖版本
+
+- 模型：`Helsinki-NLP/opus-mt-zh-en` @ `cf109095479db38d6df799875e34039d4938aaa6`（CC-BY-4.0）
+- 运行时：`ctranslate2==4.9.3`、`sentencepiece==0.2.3`、`openpyxl==3.1.5`
+- 构建期：`torch==2.15.0`、`transformers==5.27.1`、`huggingface_hub==2.7.0`、`pyinstaller==6.22.3`
