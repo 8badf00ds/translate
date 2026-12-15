@@ -17,6 +17,7 @@
 - 字面量保护：自动保护并原样还原电话、日期、金额（`元` → `CNY`）、邮箱、URL、订单号、版本号、长数字等，避免 NMT 改坏数字和编号。
 - 术语候选建议：`ExcelTranslator.exe --suggest-glossary 文件.xlsx` 会扫描高频中文短语并生成 `glossary.suggestions.json`，人工填英文后即可作为术语表使用。
 - 诊断模式：双击包内 `diagnose.bat`（或运行 `ExcelTranslator.exe --diagnose`）会检查环境、路径可访问性、模型文件、写入测试和翻译引擎，并把结果保存到 `diagnose_console.txt` / `diagnose.log`，可直接发给 IT 排查。
+- BAT 启动器：包内 `start.bat` 可作为替代入口；双击它或把 xlsx 拖到它上面，等价于启动 exe，适合部分对“直接双击 exe”有限制的机器。若 IT 按文件哈希/路径拦截 exe，bat 也不能绕过，仍需 IT 放行或代码签名。
 - 进度显示：控制台实时显示文件名、待翻译单元格数、去重后条目数、ASCII 进度条；结束或出错都会暂停等待按回车（CI 可用 `--no-pause`）。
 - 样式保留：使用 `openpyxl` 默认模式加载并原地改写 `cell.value`，保留字体、填充、边框、对齐、列宽、行高、合并单元格、公式和工作表结构。
 

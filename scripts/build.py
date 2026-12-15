@@ -208,7 +208,7 @@ def _copy_assets(app_dir: Path, model_dir: Path) -> None:
         encoding="utf-8",
     )
 
-    for name in ("使用说明.txt", "THIRD_PARTY_NOTICES.txt", "diagnose.bat"):
+    for name in ("使用说明.txt", "THIRD_PARTY_NOTICES.txt", "diagnose.bat", "start.bat"):
         source = ROOT / name
         if source.is_file():
             shutil.copy2(source, app_dir / name)
