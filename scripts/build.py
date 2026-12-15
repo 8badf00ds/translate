@@ -171,11 +171,6 @@ def _run_pyinstaller(dist_dir: Path, work_dir: Path) -> Path:
         command.extend(["--exclude-module", module])
     for library, destination in extra_binaries:
         command.extend(["--add-binary", f"{library}{os.pathsep}{destination}"])
-    if platform.system() == "Windows":
-        # Explicit asInvoker manifest: the app never requests UAC elevation.
-        manifest = ROOT / "packaging" / "ExcelTranslator.manifest"
-        if manifest.is_file():
-            command.extend(["--manifest", str(manifest)])
     command.append(str(ROOT / "src" / "translator.py"))
 
     print("[package] 运行 PyInstaller --onedir ...")
