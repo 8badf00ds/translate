@@ -180,7 +180,7 @@ python scripts/build.py --allow-non-windows --no-zip --dist-dir /tmp/translate_d
 - 打包后的 exe 清单明确设置为 `asInvoker`，正常双击或拖拽运行不需要管理员密码；若仍弹出 UAC，请检查是否右键选了“以管理员身份运行”、exe 属性 → 兼容性里是否勾选了管理员权限，或电脑是否有公司安全策略。`使用说明.txt` 中有给最终用户的排查步骤。
 - 模型许可证为 **CC-BY-4.0**，对外分发请保留 `THIRD_PARTY_NOTICES.txt` 中的署名信息。
 - 未签名的 PyInstaller exe 在部分 Windows 机器上可能触发 SmartScreen 或杀毒软件误报，首次运行需选择“更多信息 → 仍要运行”或加入信任区。
-- 本机开发环境为 macOS：已完成逻辑测试、真实模型测试，以及 macOS 上的 PyInstaller `--onedir` 打包与冻结程序冒烟验证；Windows 上的构建、打包后 exe 冒烟测试与 Artifact 上传已通过 GitHub Actions `windows-latest` 工作流验证（run `49335132282`）。
+- 本机开发环境为 macOS：已完成逻辑测试、真实模型测试，以及 macOS 上的 PyInstaller `--onedir` 打包与冻结程序冒烟验证；Windows 上的构建、打包后 exe 冒烟测试与 Artifact 上传已通过 GitHub Actions `windows-latest` 工作流验证（最新成功 run `49440968229`）。
 
 ## 模型与依赖版本
 
