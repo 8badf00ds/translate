@@ -1229,7 +1229,7 @@ def _run_diagnostics(args: argparse.Namespace) -> int:
             groups = subprocess.check_output(
                 ["whoami", "/groups"], text=True, errors="replace", timeout=10
             )
-            print(f"  管理员组(S-1-5-32-544): {'是' if 'S-1-5-32-544' in groups else '否'}")
+            print(f"  管理员组(S-1-5-32-544): {'YES' if 'S-1-5-32-544' in groups else 'NO'}")
         except Exception as exc:
             print(f"  用户身份检测: 无法判断 - {exc}")
     print(f"  临时目录: {tempfile.gettempdir()}")
