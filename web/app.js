@@ -165,9 +165,12 @@
     return { ok: true, text: normalizeSpacing(result) };
   }
   function splitLineSegments(text) {
-    const parts = text.split(LINE_BREAK_RE);
     LINE_BREAK_RE.lastIndex = 0;
-    return parts.filter((p) => p !== "").map((part, index) => ({ isBreak: index % 2 === 1, part }));
+    // Keep the original split index so blank lines / leading newlines do not flip
+    // the text/line-break parity.
+    return text.split(LINE_BREAK_RE)
+      .map((part, index) => ({ isBreak: index % 2 === 1, part }))
+      .filter((segment) => segment.part !== "");
   }
   function extractCores(text) {
     const cores = [];
@@ -438,6 +441,35 @@
     }
     return restored;
   }
+  function getCellText(value) {
+    if (typeof value === "string") return value.startsWith("=") ? null : value;
+    if (value && typeof value === "object") {
+      if (Array.isArray(value.richText)) {
+        const text = value.richText
+          .map((run) => (run && typeof run.text === "string" ? run.text : ""))
+          .join("");
+        return text && !text.startsWith("=") ? text : null;
+      }
+      if (typeof value.text === "string" && typeof value.hyperlink === "string") {
+        return value.text.startsWith("=") ? null : value.text;
+      }
+    }
+    return null;
+  }
+  function setCellText(cell, originalValue, updatedText) {
+    if (originalValue && typeof originalValue === "object") {
+      if (Array.isArray(originalValue.richText)) {
+        // Flatten rich text to one translated string; cell-level style is preserved.
+        cell.value = updatedText;
+        return;
+      }
+      if (typeof originalValue.text === "string" && typeof originalValue.hyperlink === "string") {
+        cell.value = { ...originalValue, text: updatedText };
+        return;
+      }
+    }
+    cell.value = updatedText;
+  }
   async function translateWorkbook(arrayBuffer, fileName) {
     status("正在读取工作簿...");
     const workbook = new ExcelJS.Workbook();
@@ -447,11 +479,11 @@
     workbook.worksheets.forEach((worksheet) => {
       worksheet.eachRow({ includeEmpty: false }, (row) => {
         row.eachCell({ includeEmpty: false }, (cell) => {
-          if (typeof cell.value !== "string") return;
-          if (cell.value.startsWith("=")) return;
-          const cores = extractCores(cell.value);
+          const original = getCellText(cell.value);
+          if (original === null) return;
+          const cores = extractCores(original);
           if (!cores.length) return;
-          cellCores.push({ cell, original: cell.value, cores });
+          cellCores.push({ cell, originalValue: cell.value, original, cores });
           cores.forEach((core) => allCores.push(core));
         });
       });
@@ -464,10 +496,10 @@
     status(`发现 ${cellCores.length} 个候选单元格，${uniqueCores.length} 条唯一文本`);
     const translated = await translateLines(uniqueCores);
     const map = new Map(uniqueCores.map((core, index) => [core, translated[index]]));
-    cellCores.forEach(({ cell, original, cores }) => {
+    cellCores.forEach(({ cell, originalValue, original, cores }) => {
       const translations = new Map(cores.map((core) => [core, map.get(core) || core]));
       const updated = rebuildCell(original, translations);
-      if (updated !== original) cell.value = updated;
+      if (updated !== original) setCellText(cell, originalValue, updated);
     });
     return workbook;
   }
