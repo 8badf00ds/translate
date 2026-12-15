@@ -14,6 +14,7 @@
 - 全局去重 + 批处理：跨工作表按行去重，默认 `batch_size=32`；线程数按 CPU 核心数自动设置。
 - 可选术语表：读取程序目录下的 `glossary.json`，用占位符保护术语；如果模型把占位符弄丢或重复，会自动降级为“固定英文 + 分段翻译拼接”，保证术语生效。
 - 默认业务术语：内置一批常见表格术语（产品名称、负责人、状态、合同金额等），用户 `glossary.json` 可覆盖同名条目；绿色包内附 `glossary.default.json` 可查看内置条目。
+- 银行/软件测试领域词典：内置 466 条精确短语（如“不影响”→“No impact”、“测试用例”→“Test Case”、“缺陷编号”→“Defect ID”、“回归测试”→“Regression Test”、“提现”→“Withdrawal”、“清算”→“Clearing”等），整格命中时直接输出、不经过小模型；另内置 116 条按中文原文条件触发的句级修正（如句中出现“不影响”但模型给出 `without prejudice` 时改为 `with no impact on`），避免占位符破坏句子语法。用户 `glossary.json` 可覆盖同名内置短语。
 - 字面量保护：自动保护并原样还原电话、日期、金额（`元` → `CNY`）、邮箱、URL、订单号、版本号、长数字等，避免 NMT 改坏数字和编号。
 - 术语候选建议：`ExcelTranslator.exe --suggest-glossary 文件.xlsx` 会扫描高频中文短语并生成 `glossary.suggestions.json`，人工填英文后即可作为术语表使用。
 - 诊断模式：双击包内 `diagnose.bat`（或运行 `ExcelTranslator.exe --diagnose`）会检查环境、路径可访问性、模型文件、写入测试和翻译引擎，并把结果保存到 `diagnose_console.txt` / `diagnose.log`，可直接发给 IT 排查。
@@ -176,6 +177,7 @@ python scripts/build.py --allow-non-windows --no-zip --dist-dir /tmp/translate_d
 - 云端打包：GitHub Actions 的 **Build browser offline package**（`.github/workflows/build-web.yml`）支持手动触发，成功后下载 Artifact `ExcelTranslatorWeb`（外层 zip 解压后得到 `ExcelTranslatorWeb.zip`，再解压即可）。
 - 使用：解压 `ExcelTranslatorWeb.zip`，**双击 `start_browser.bat`**（不要直接双击 `index.html`，file:// 方式会被浏览器拦截模块脚本，表现为点击无反应、拖入文件变成浏览器直接打开文件）。它只用 Windows 自带 PowerShell 在 `127.0.0.1:8765`（被占用时自动尝试 8765-8775）起一个本地静态服务器并打开浏览器（不是 exe）；页面里拖入 xlsx，翻译后由浏览器下载 `<原名>_EN.xlsx`。
 - 页面支持：中文过滤、多行、去重、内置/用户术语表、电话/日期/金额等字面量保护、样式/合并单元格/公式保留（ExcelJS）。
+- 银行/测试领域优化：与桌面版共用同一套银行/软件测试精确短语表与句级修正规则（如“不影响”不再翻成 `without prejudice`，“回归测试/缺陷编号/复现步骤/提现/清算/幂等”等使用标准测试与银行英文）；整格命中时直接输出，不调用模型。
 - 单元格兼容：富文本单元格（richText）会合并文本后翻译并扁平化为普通字符串（保留单元格级样式）；超链接单元格保留原链接并翻译显示文本；含前导换行、连续空行的多行文本按原始行序正确识别。
 - 中英混合：`prepare_web.py` 会按原始 `source.spm` 重写 `tokenizer.json` 的词表分数，使浏览器端分词与桌面版 CTranslate2 一致（上游 `tokenizer.json` 会把英文词合并成模型源端未见过的 token，导致中英混合输出乱码）；占位符还原失败时与桌面版一样按固定英文/中文片段分段翻译再拼接。
 - 性能与长文本：本地服务带 COOP/COEP 时自动启用多线程 WASM（最多 4 线程，否则回退单线程）；整行被术语/字面量覆盖时直接还原不调用模型；超过 480 source token 的长行按桌面版规则在句号/逗号处切分后分段翻译再拼接。
@@ -200,7 +202,7 @@ python scripts/build.py --allow-non-windows --no-zip --dist-dir /tmp/translate_d
 - `openpyxl` 不是对任意 xlsx 都“字节级无损”：它通常不保留图表、图片、形状、透视表、切片器；单元格内富文本 run 的局部格式也可能丢失。普通数据表、样式、合并单元格、公式没有问题。如果表格含图表/图片/透视表，请先复制测试。
 - 公式单元格整体跳过（包括公式字符串里的中文），不做公式内文本替换。
 - 只支持 `.xlsx`，不支持 `.xls` / `.xlsm` / `.csv`；工作表名称不翻译。
-- `Helsinki-NLP/opus-mt-zh-en` 是句级离线模型，质量不适合要求母语级润色的正式文书；专业术语请写进 `glossary.json`。
+- `Helsinki-NLP/opus-mt-zh-en` 是句级离线模型，质量不适合要求母语级润色的正式文书；除内置的银行/软件测试词典外，公司内部术语请写进 `glossary.json`。
 - 打包后的 exe 清单明确设置为 `asInvoker`，正常双击或拖拽运行不需要管理员密码；若仍弹出 UAC，请检查是否右键选了“以管理员身份运行”、exe 属性 → 兼容性里是否勾选了管理员权限，或电脑是否有公司安全策略。`使用说明.txt` 中有给最终用户的排查步骤。
 - 模型许可证为 **CC-BY-4.0**，对外分发请保留 `THIRD_PARTY_NOTICES.txt` 中的署名信息。
 - 未签名的 PyInstaller exe 在部分 Windows 机器上可能触发 SmartScreen 或杀毒软件误报，首次运行需选择“更多信息 → 仍要运行”或加入信任区。

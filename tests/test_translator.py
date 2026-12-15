@@ -609,6 +609,44 @@ class TranslatorUnitTests(unittest.TestCase):
         self.assertIn("产品名称", suggestions)
         self.assertNotIn("正在加载翻译模型", buffer.getvalue())
 
+    def test_phrase_table_bypasses_engine_and_handles_punctuation(self) -> None:
+        engine = FakeEngine(
+            {"回归测试通过，不影响主流程": "Return test passed without prejudice to the main process"}
+        )
+        results = translator.translate_unique_lines(
+            ["不影响", "不影响。", "测试用例：", "回归测试通过，不影响主流程"],
+            engine,
+            glossary={},
+            phrases=translator.DEFAULT_PHRASES,
+        )
+        self.assertEqual(results[0], "No impact")
+        self.assertEqual(results[1], "No impact.")
+        self.assertEqual(results[2], "Test Case:")
+        self.assertEqual(
+            results[3], "Regression test passed with no impact on the main process"
+        )
+        self.assertEqual(engine.calls, ["回归测试通过，不影响主流程"])
+
+    def test_post_edit_rules_fix_known_mistranslations(self) -> None:
+        self.assertEqual(
+            translator.apply_post_edits("不影响正常使用", "Without prejudice to normal use"),
+            "With no impact on normal use",
+        )
+        self.assertEqual(
+            translator.apply_post_edits(
+                "提现手续费为0.1%", "Payment of 0.1 per cent of fees"
+            ),
+            "Withdrawal fee is 0.1%",
+        )
+        self.assertEqual(
+            translator.apply_post_edits("该问题无法复现", "The problem cannot be repeated."),
+            "The problem cannot be reproduced.",
+        )
+        self.assertEqual(
+            translator.apply_post_edits("弱网测试通过，无闪退和卡顿", "Weakness test passed, no flashback and Carton."),
+            "Weak network test passed, no crash and lag.",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

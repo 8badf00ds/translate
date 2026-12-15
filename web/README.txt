@@ -18,9 +18,9 @@ ExcelTranslator Web（离线浏览器版 POC）
 
 二、术语表
 ----------
-- 页面会自动读取同目录的 glossary.json，覆盖内置默认术语。
+- 页面会自动读取同目录的 glossary.json，覆盖内置默认术语和内置短语。
 - 可以编辑 glossary.json；格式与桌面版一致：{"中文": "English"}。
-- 没有 glossary.json 也能运行，使用内置 35 条常用业务术语。
+- 没有 glossary.json 也能运行：内置 35 条常用业务术语、466 条银行/软件测试精确短语和 116 条句级修正规则。短词整格（如“不影响”“测试用例”“缺陷编号”）直接输出标准英文；长句按中文原文修正已知误译（如 without prejudice → with no impact on）。
 
 三、限制（POC）
 ---------------

@@ -81,6 +81,650 @@ DEFAULT_GLOSSARY: dict[str, str] = {
     "序号": "No.",
 }
 
+# Exact-match phrase table for short cells (test-case fields, status values, UI labels
+# and banking/testing vocabulary). It bypasses the small NMT model entirely, which is
+# where short ambiguous phrases like "不影响" are otherwise mistranslated as legal English.
+# Users can override any entry through glossary.json.
+DEFAULT_PHRASES: dict[str, str] = {
+    # --- Test / defect management ---
+    "不影响": "No impact",
+    "无影响": "No impact",
+    "不影响主流程": "No impact on the main process",
+    "不影响核心流程": "No impact on the core process",
+    "不影响正常使用": "No impact on normal use",
+    "影响主流程": "Affects the main process",
+    "提示余额不足": "The page shows 'Insufficient Balance'",
+    "提示密码错误": "The page shows 'Incorrect Password'",
+    "提示验证码错误": "The page shows 'Incorrect Verification Code'",
+    "提示网络异常": "The page shows 'Network Error'",
+    "提示操作成功": "The page shows 'Operation Successful'",
+    "提示操作失败": "The page shows 'Operation Failed'",
+    "绑卡功能": "Card Binding",
+    "绑卡成功": "Card Bound Successfully",
+    "绑卡失败": "Card Binding Failed",
+    "解绑成功": "Unbound Successfully",
+    "解绑失败": "Unbind Failed",
+    "冲正成功": "Reversal Successful",
+    "冲正失败": "Reversal Failed",
+    "交易状态异常": "Abnormal Transaction Status",
+    "退出登录成功": "Logout Successful",
+    "退出登录失败": "Logout Failed",
+    "开户行选择成功": "Bank Selected Successfully",
+    "必现": "Always Reproducible",
+    "偶现": "Intermittently Reproducible",
+    "偶发": "Intermittent",
+    "待回归验证": "Pending Regression Verification",
+    "用户已注册且未登录": "User registered and not logged in",
+    "进入找回密码页面": "Go to Password Recovery Page",
+    "找回密码": "Password Recovery",
+    "找回密码页面": "Password Recovery Page",
+    "跳转至首页": "Go to Home Page",
+    "用户已登录": "User Logged In",
+    "用户未登录": "User Not Logged In",
+    "用户已注册": "User Registered",
+    "用户未注册": "User Not Registered",
+    "用户已实名认证": "User Completed Real-name Verification",
+    "用户已绑定银行卡": "User Has Bound a Bank Card",
+    "账户余额不足": "Insufficient Account Balance",
+    "开启弱网环境": "Weak Network Enabled",
+    "进入转账页面": "Go to Transfer Page",
+    "模拟接口超时": "Simulate API Timeout",
+    "功能正常": "Functioning normally",
+    "功能异常": "Function abnormal",
+    "验证通过": "Verification passed",
+    "验证不通过": "Verification failed",
+    "测试通过": "Test passed",
+    "测试不通过": "Test failed",
+    "通过": "Pass",
+    "不通过": "Fail",
+    "正常": "Normal",
+    "异常": "Abnormal",
+    "成功": "Success",
+    "失败": "Failed",
+    "是": "Yes",
+    "否": "No",
+    "关闭": "Close",
+    "测试用例": "Test Case",
+    "测试案例": "Test Case",
+    "用例编号": "Test Case ID",
+    "用例名称": "Test Case Name",
+    "用例描述": "Test Case Description",
+    "前置条件": "Precondition",
+    "操作步骤": "Test Steps",
+    "预期结果": "Expected Result",
+    "实际结果": "Actual Result",
+    "测试结果": "Test Result",
+    "优先级": "Priority",
+    "严重程度": "Severity",
+    "缺陷编号": "Defect ID",
+    "缺陷标题": "Defect Title",
+    "缺陷描述": "Defect Description",
+    "复现步骤": "Steps to Reproduce",
+    "复现概率": "Reproduction Rate",
+    "发现版本": "Found Version",
+    "修复版本": "Fix Version",
+    "指派给": "Assignee",
+    "创建人": "Creator",
+    "已修复": "Fixed",
+    "待修复": "To Be Fixed",
+    "重新打开": "Reopened",
+    "已关闭": "Closed",
+    "已确认": "Confirmed",
+    "待确认": "Pending Confirmation",
+    "无法复现": "Cannot Reproduce",
+    "缺陷等级": "Defect Severity",
+    "缺陷状态": "Defect Status",
+    "缺陷类型": "Defect Type",
+    "缺陷原因": "Root Cause",
+    "缺陷修复": "Defect Fix",
+    "回归验证": "Regression Verification",
+    "冒烟验证": "Smoke Verification",
+    "冒烟测试": "Smoke Test",
+    "回归测试": "Regression Test",
+    "功能测试": "Functional Testing",
+    "性能测试": "Performance Testing",
+    "兼容性测试": "Compatibility Testing",
+    "安全测试": "Security Testing",
+    "弱网测试": "Weak Network Testing",
+    "接口测试": "API Testing",
+    "联调测试": "Integration Testing",
+    "验收测试": "UAT",
+    "自动化测试": "Automated Testing",
+    "压力测试": "Stress Testing",
+    "兼容测试": "Compatibility Testing",
+    "测试环境": "Test Environment",
+    "生产环境": "Production Environment",
+    "预发环境": "Staging Environment",
+    "联调环境": "Integration Environment",
+    "测试数据": "Test Data",
+    "测试报告": "Test Report",
+    "测试计划": "Test Plan",
+    "测试范围": "Test Scope",
+    "测试结论": "Test Conclusion",
+    "遗留问题": "Open Issues",
+    "风险点": "Risk",
+    "阻塞": "Blocking",
+    "不阻塞": "Non-blocking",
+    "主流程": "Main Process",
+    "核心流程": "Core Process",
+    "业务流程": "Business Process",
+    "交易流程": "Transaction Process",
+    "支付流程": "Payment Process",
+    "测试场景": "Test Scenario",
+    "测试点": "Test Point",
+    "测试需求": "Test Requirement",
+    "测试策略": "Test Strategy",
+    "测试方案": "Test Plan",
+    "测试总结": "Test Summary",
+    "用例评审": "Test Case Review",
+    "需求评审": "Requirement Review",
+    "代码评审": "Code Review",
+    "提测单": "Test Submission Form",
+    "上线单": "Release Request",
+    "变更单": "Change Request",
+    "发布单": "Release Order",
+    "回滚方案": "Rollback Plan",
+    "应急预案": "Contingency Plan",
+    "监控告警": "Monitoring Alert",
+    "日志排查": "Log Troubleshooting",
+    "链路追踪": "Distributed Tracing",
+    "灰度发布": "Gray Release",
+    "全量发布": "Full Release",
+    "生产验证": "Production Verification",
+    "线上问题": "Production Issue",
+    "紧急修复": "Hotfix",
+    "热修复": "Hotfix",
+    "补丁": "Patch",
+    "版本号": "Version No.",
+    "迭代": "Iteration",
+    "需求": "Requirement",
+    "需求编号": "Requirement ID",
+    "需求名称": "Requirement Name",
+    "需求描述": "Requirement Description",
+    "验收标准": "Acceptance Criteria",
+    "用户故事": "User Story",
+    "原型": "Prototype",
+    # --- Banking / financial business ---
+    "手机号": "Mobile Number",
+    "手机号码": "Mobile Number",
+    "手机银行": "Mobile Banking",
+    "网上银行": "Online Banking",
+    "网银": "Online Banking",
+    "直销银行": "Direct Bank",
+    "APP端": "APP",
+    "网页端": "Web",
+    "小程序": "Mini Program",
+    "公众号": "Official Account",
+    "H5页面": "H5 Page",
+    "后台管理": "Admin Backend",
+    "管理后台": "Admin Backend",
+    "客户端": "Client",
+    "服务端": "Server Side",
+    "前端": "Frontend",
+    "后端": "Backend",
+    "登录": "Login",
+    "注册": "Register",
+    "忘记密码": "Forgot Password",
+    "修改密码": "Change Password",
+    "短信验证码": "SMS Verification Code",
+    "图形验证码": "Captcha",
+    "人脸识别": "Face Recognition",
+    "指纹登录": "Fingerprint Login",
+    "手势密码": "Gesture Password",
+    "实名认证": "Real-name Verification",
+    "绑卡": "Bind Card",
+    "解绑": "Unbind",
+    "绑定银行卡": "Bind Bank Card",
+    "解绑银行卡": "Unbind Bank Card",
+    "开户": "Account Opening",
+    "销户": "Account Closure",
+    "挂失": "Report Loss",
+    "补卡": "Card Replacement",
+    "换卡": "Card Replacement",
+    "激活": "Activate",
+    "冻结": "Freeze",
+    "解冻": "Unfreeze",
+    "账户": "Account",
+    "账号": "Account",
+    "余额": "Balance",
+    "可用余额": "Available Balance",
+    "冻结金额": "Frozen Amount",
+    "交易明细": "Transaction Details",
+    "交易流水": "Transaction History",
+    "交易记录": "Transaction Record",
+    "转账": "Transfer",
+    "跨行转账": "Interbank Transfer",
+    "行内转账": "Intra-bank Transfer",
+    "支付": "Payment",
+    "付款": "Payment",
+    "收款": "Collection",
+    "提现": "Withdrawal",
+    "充值": "Top-up",
+    "退款": "Refund",
+    "消费": "Consumption",
+    "还款": "Repayment",
+    "贷款": "Loan",
+    "借款": "Loan",
+    "账单": "Statement",
+    "分期": "Installment",
+    "利息": "Interest",
+    "本金": "Principal",
+    "手续费": "Fee",
+    "利率": "Interest Rate",
+    "汇率": "Exchange Rate",
+    "额度": "Credit Limit",
+    "授信额度": "Credit Limit",
+    "可用额度": "Available Credit Limit",
+    "临时额度": "Temporary Credit Limit",
+    "理财": "Wealth Management",
+    "基金": "Fund",
+    "保险": "Insurance",
+    "存款": "Deposit",
+    "定期存款": "Fixed Deposit",
+    "活期存款": "Demand Deposit",
+    "定期": "Fixed Deposit",
+    "活期": "Demand Deposit",
+    "申购": "Subscription",
+    "赎回": "Redemption",
+    "对账": "Reconciliation",
+    "清算": "Clearing",
+    "结算": "Settlement",
+    "入账": "Credit",
+    "出账": "Debit",
+    "记账": "Bookkeeping",
+    "冲正": "Reversal",
+    "撤销": "Undo",
+    "撤销交易": "Void Transaction",
+    "交易成功": "Transaction Successful",
+    "交易失败": "Transaction Failed",
+    "余额不足": "Insufficient Balance",
+    "密码错误": "Incorrect Password",
+    "验证码错误": "Incorrect Verification Code",
+    "验证码已发送": "Verification Code Sent",
+    "网络异常": "Network Error",
+    "系统繁忙": "System Busy",
+    "请稍后重试": "Please Try Again Later",
+    "加载中": "Loading",
+    "暂无数据": "No Data",
+    "操作成功": "Operation Successful",
+    "操作失败": "Operation Failed",
+    "页面展示暂无数据": "The page shows no data",
+    "收益率": "Yield",
+    "净值": "Net Asset Value",
+    "份额": "Shares",
+    "持仓": "Holdings",
+    "定投": "Automatic Investment Plan",
+    "风控": "Risk Control",
+    "风险控制": "Risk Control",
+    "反洗钱": "Anti-Money Laundering",
+    "身份认证": "Identity Verification",
+    "活体检测": "Liveness Detection",
+    "短信通知": "SMS Notification",
+    "交易限额": "Transaction Limit",
+    "单笔限额": "Single Transaction Limit",
+    "日累计限额": "Daily Cumulative Limit",
+    "年累计限额": "Annual Cumulative Limit",
+    "柜面": "Counter",
+    "网点": "Branch",
+    "自助设备": "Self-Service Device",
+    "存取款": "Deposit and Withdrawal",
+    "存管": "Custody",
+    "资金": "Funds",
+    "头寸": "Position",
+    "备付金": "Reserve Fund",
+    "拨备": "Provision",
+    "征信": "Credit Report",
+    "逾期": "Overdue",
+    "罚息": "Penalty Interest",
+    "宽限期": "Grace Period",
+    "最低还款额": "Minimum Repayment",
+    "账单日": "Statement Date",
+    "还款日": "Repayment Date",
+    "年费": "Annual Fee",
+    "积分": "Points",
+    "权益": "Benefits",
+    "优惠券": "Coupon",
+    "活动": "Campaign",
+    "商户": "Merchant",
+    "收单": "Acquiring",
+    "聚合支付": "Aggregated Payment",
+    "二维码": "QR Code",
+    "条码支付": "Barcode Payment",
+    "快捷支付": "Quick Payment",
+    "代扣": "Auto-Debit",
+    "代付": "Payout",
+    "分账": "Split Payment",
+    "二类户": "Type II Account",
+    "三类户": "Type III Account",
+    "一类户": "Type I Account",
+    "面签": "Face-to-Face Signing",
+    "双录": "Audio-Video Recording",
+    "适当性": "Suitability",
+    "风险评估": "Risk Assessment",
+    "反欺诈": "Anti-Fraud",
+    "黑名单": "Blacklist",
+    "白名单": "Whitelist",
+    "限额": "Limit",
+    "风控模型": "Risk Control Model",
+    "营销": "Marketing",
+    "客户经理": "Relationship Manager",
+    "理财经理": "Wealth Manager",
+    "柜员": "Teller",
+    "授权": "Authorization",
+    "复核": "Review",
+    "审批": "Approval",
+    "放款": "Loan Disbursement",
+    "催收": "Collections",
+    "核销": "Write-off",
+    "展期": "Extension",
+    "续贷": "Loan Renewal",
+    "提前还款": "Early Repayment",
+    "部分还款": "Partial Repayment",
+    "全额还款": "Full Repayment",
+    "最低还款": "Minimum Repayment",
+    "自动还款": "Auto-Repayment",
+    "绑定": "Binding",
+    "银行卡号": "Bank Card Number",
+    "有效期": "Valid Thru",
+    "安全码": "Security Code",
+    "预留手机号": "Registered Mobile Number",
+    "短信口令": "SMS OTP",
+    "动态口令": "Dynamic OTP",
+    "U盾": "USB Key",
+    "数字证书": "Digital Certificate",
+    "电子签名": "Electronic Signature",
+    "电子回单": "Electronic Receipt",
+    "回单": "Receipt",
+    "凭证": "Voucher",
+    "流水号": "Serial No.",
+    "交易号": "Transaction No.",
+    "订单号": "Order No.",
+    "商户号": "Merchant No.",
+    "终端号": "Terminal No.",
+    "批次号": "Batch No.",
+    "对账单": "Statement",
+    "汇总": "Summary",
+    "明细": "Details",
+    "借方": "Debit",
+    "贷方": "Credit",
+    "余额变动": "Balance Change",
+    "可用资金": "Available Funds",
+    "在途资金": "Funds in Transit",
+    "扣款": "Deduction",
+    "冲正交易": "Reversal Transaction",
+    "差错处理": "Error Handling",
+    "调账": "Account Adjustment",
+    "挂账": "Suspense Account",
+    "销账": "Write-off",
+    "日终": "End of Day",
+    "日切": "Day Cut",
+    "跑批": "Batch Job",
+    "定时任务": "Scheduled Task",
+    "批处理": "Batch Processing",
+    "联机交易": "Online Transaction",
+    "联机": "Online",
+    "批量": "Batch",
+    "异步": "Asynchronous",
+    "同步": "Synchronous",
+    "幂等校验": "Idempotency Check",
+    "重放攻击": "Replay Attack",
+    "签名验签": "Signature Verification",
+    # --- APP / Web / UI / tech ---
+    "页面": "Page",
+    "弹窗": "Pop-up",
+    "提示语": "Prompt Message",
+    "按钮": "Button",
+    "输入框": "Input Box",
+    "下拉框": "Dropdown",
+    "复选框": "Checkbox",
+    "单选框": "Radio Button",
+    "列表": "List",
+    "详情页": "Details Page",
+    "首页": "Home Page",
+    "设置": "Settings",
+    "提交": "Submit",
+    "取消": "Cancel",
+    "确认": "Confirm",
+    "返回": "Back",
+    "刷新": "Refresh",
+    "加载": "Load",
+    "搜索": "Search",
+    "筛选": "Filter",
+    "排序": "Sort",
+    "分页": "Pagination",
+    "字段": "Field",
+    "必填": "Required",
+    "选填": "Optional",
+    "格式校验": "Format Validation",
+    "长度校验": "Length Validation",
+    "边界值": "Boundary Value",
+    "异常场景": "Exception Scenario",
+    "幂等": "Idempotency",
+    "幂等性": "Idempotency",
+    "回调": "Callback",
+    "报文": "Message",
+    "接口": "API",
+    "超时": "Timeout",
+    "重试": "Retry",
+    "限流": "Rate Limiting",
+    "降级": "Degradation",
+    "熔断": "Circuit Breaking",
+    "灰度": "Gray Release",
+    "上线": "Go-Live",
+    "回滚": "Rollback",
+    "发版": "Release",
+    "提测": "Submit for Testing",
+    "造数": "Test Data Generation",
+    "埋点": "Event Tracking",
+    "抓包": "Packet Capture",
+    "白屏": "White Screen",
+    "卡顿": "Lag",
+    "闪退": "Crash",
+    "崩溃": "Crash",
+    "弱网": "Weak Network",
+    "断网": "Network Disconnection",
+    "切后台": "Switch to Background",
+    "兼容性": "Compatibility",
+    "适配": "Adaptation",
+    "分辨率": "Resolution",
+    "浏览器": "Browser",
+    "版本兼容": "Version Compatibility",
+    "系统版本": "System Version",
+    "鸿蒙": "HarmonyOS",
+    "微信": "WeChat",
+    "支付宝": "Alipay",
+    "银联": "UnionPay",
+    "云闪付": "Cloud QuickPass",
+    "手机Pay": "Mobile Pay",
+    "人脸": "Face",
+    "指纹": "Fingerprint",
+    "手势": "Gesture",
+    "密码键盘": "Secure Keyboard",
+    "安全键盘": "Secure Keyboard",
+    "防截屏": "Screenshot Prevention",
+    "水印": "Watermark",
+    "脱敏": "Data Masking",
+    "加密": "Encryption",
+    "解密": "Decryption",
+    "证书": "Certificate",
+    "会话": "Session",
+    "超时时间": "Timeout",
+    "登录态": "Login State",
+    "退出登录": "Log Out",
+    "单点登录": "SSO",
+    "免密登录": "Passwordless Login",
+    "生物识别": "Biometric Recognition",
+    "多因素认证": "Multi-Factor Authentication",
+}
+
+# Source-conditioned post-edits for full sentences. Each rule is
+# (source_pattern, translation_pattern, replacement): only applied when the Chinese
+# source matches source_pattern. This fixes known mistranslations without protecting
+# terms as placeholders, so sentence grammar stays intact.
+POST_EDIT_RULES: list[tuple[str, str, str]] = [
+    # 不影响
+    (r"不影响上线", r"\baccess\b", "go-live"),
+    (r"不影响", r"\bwithout prejudice to\b", "with no impact on"),
+    (r"不影响", r"\bwithout prejudice\b", "with no impact"),
+    (r"不影响", r"\bdoesn't affect\b", "does not affect"),
+    (r"APP端", r"\baPP end\b", "APP"),
+    (r"网页端", r"\ba web end\b", "web"),
+    (r"网页端", r"\bweb end\b", "web"),
+    # 回归 / 测试用例 / 缺陷 / 复现
+    (r"回归测试", r"\breturn tests?\b", "regression test"),
+    (r"回归验证", r"\b(?:will be )?returned for verification\b", "is pending regression verification"),
+    (r"回归验证", r"\bpending verification\b", "pending regression verification"),
+    (r"测试用例", r"\b(?:test example|use case|use example)\b", "test case"),
+    (r"执行通过", r"\bexecution through\b", "execution passed"),
+    (r"缺陷编号", r"\bshortfall numbering\b", "defect ID"),
+    (r"缺陷标题", r"\bshortfall title\b", "defect title"),
+    (r"缺陷描述", r"\bdeficiencies description\b", "defect description"),
+    (r"缺陷", r"\b(?:shortfall|deficiencies|deficiency|flaw)\b", "defect"),
+    (r"修复", r"\brestoration\b", "fix"),
+    (r"修复", r"\brepaired\b", "fixed"),
+    (r"待修复", r"\bto be repaired\b", "to be fixed"),
+    (r"复现步骤", r"\brecover steps\b", "steps to reproduce"),
+    (r"复现概率", r"\brecover probability\b", "reproduction rate"),
+    (r"复现", r"\bunable to repeat\b", "cannot reproduce"),
+    (r"复现", r"\bcannot be repeated\b", "cannot be reproduced"),
+    (r"复现", r"\bcannot repeat\b", "cannot reproduce"),
+    (r"复现", r"\brecovery\b", "reproduction"),
+    (r"复现", r"\brecovered\b", "reproduced"),
+    (r"复现", r"\brecovering\b", "reproducing"),
+    (r"复现", r"\brecover\b", "reproduce"),
+    (r"复现步骤", r"\bthe steps\b", "the steps to reproduce"),
+    (r"补充", r"\bsupplement\b", "provide"),
+    (r"日志", r"\blog\b", "logs"),
+    # 弱网 / 闪退 / 卡顿 / 幂等 / 接口 / 冲正 / 交易
+    (r"弱网", r"\b(?:weakness|weak net)\b", "weak network"),
+    (r"闪退", r"\bflashback\b", "crash"),
+    (r"卡顿", r"\bcarton\b", "lag"),
+    (r"幂等", r"\b(?:equivalency|equivalence|waiting)\b", "idempotency"),
+    (r"接口", r"\binterface\b", "API"),
+    (r"冲正", r"\bneeds to be straight\b", "needs to be reversed"),
+    (r"冲正", r"\byes!?", "reversal"),
+    (r"交易成功", r"\bit's a successful deal\b", "transaction successful"),
+    (r"交易", r"\bdeal\b", "transaction"),
+    # 银行词汇
+    (r"提现手续费", r"\bpayment charges at\b", "withdrawal fee is"),
+    (r"提现手续费", r"\bpayment of\b", "withdrawal fee is"),
+    (r"提现手续费", r"\bwithdrawal of\b", "withdrawal fee is"),
+    (r"提现手续费", r"\bof fees\b", ""),
+    (r"提现", r"\bpayment\b", "withdrawal"),
+    (r"%", r"\bper cent\b", "%"),
+    (r"充值", r"\bfill\b", "top-up"),
+    (r"交易流水", r"\b(?:trading fluids|transaction stream)\b", "transaction history"),
+    (r"手机银行", r"\bcellular bank\b", "mobile banking"),
+    (r"网银", r"\blean money\b", "online banking"),
+    (r"销户", r"\bvendors?\b", "account closure"),
+    (r"挂失", r"\bhang up\b", "report loss"),
+    (r"补卡", r"\bcredit card\b", "card replacement"),
+    (r"清算", r"\bliquidation\b", "clearing"),
+    (r"申购", r"\brequisitions?\b", "subscription"),
+    (r"跨行转账", r"\bcross line transfers?\b", "interbank transfer"),
+    (r"行内转账", r"\bintra-line transfers?\b", "intra-bank transfer"),
+    (r"授信额度", r"\bamount awarded\b", "credit limit"),
+    (r"临时额度", r"\btemporary level\b", "temporary credit limit"),
+    (r"额度", r"\bamounts?\b", "credit limit"),
+    (r"可用额度恢复", r"\brecovering of available credit limit\b", "the available credit limit is restored"),
+    (r"定期存款", r"\bperiodic deposit\b", "fixed deposit"),
+    (r"活期存款", r"\bcurrent deposit\b", "demand deposit"),
+    (r"理财", r"\bfinancial management\b", "wealth management"),
+    # 交互 / 技术
+    (r"弹窗", r"\b(?:pop the window|window tip)\b", "pop-up prompt"),
+    (r"退出登录", r"\bexit the login\b", "log out"),
+    (r"下拉框", r"\b(?:down frame|drop box)\b", "dropdown"),
+    (r"开户行", r"\bopening line\b", "bank"),
+    (r"单选框", r"\bsingle box\b", "radio button"),
+    (r"埋点", r"\bbury it\b", "event tracking"),
+    (r"抓包", r"\bgrab the bag\b", "packet capture"),
+    (r"切后台", r"\bcut the backstage\b|\bswitch to the backstage\b", "switch to background"),
+    (r"切换至后台", r"\bswitch to the backstage\b", "switch to the background"),
+    (r"预发环境", r"\badvance environment\b", "staging environment"),
+    (r"联调环境", r"\bcommunication environment\b", "integration environment"),
+    (r"遗留问题", r"\blegacy issues?\b", "open issues"),
+    (r"风险点", r"\brisk point\b", "risk"),
+    (r"不阻塞", r"\bno blockage\b", "non-blocking"),
+    # 测试类型
+    (r"验收测试", r"\breceiving and inspection test\b", "UAT"),
+    (r"压力测试", r"\bpressure test\b", "stress test"),
+    (r"联调测试", r"\bconnectivity testing\b", "integration testing"),
+    (r"功能测试", r"\bfunction test\b", "functional testing"),
+    (r"自动化测试", r"\bautomation testing\b", "automated testing"),
+    (r"功能正常", r"\bit's working\b", "functioning normally"),
+    (r"功能异常", r"\binvalid function\b", "function abnormal"),
+    (r"验证通过", r"\bauthentication passed\b", "verification passed"),
+    (r"验证不通过", r"\bauthentication failed\b", "verification failed"),
+    (r"短信验证码", r"\b(?:text message|SMS) authentication code\b", "SMS verification code"),
+    (r"验证码", r"\bauthentication code\b", "verification code"),
+    # 常用句子修正
+    (r"手机号", r"\bcell (?:phone|number)\b", "mobile number"),
+    (r"实名认证", r"\bauthenticated with real name\b", "completed real-name verification"),
+    (r"首页", r"\b(?:first|front) page\b", "home page"),
+    (r"提交按钮", r"\bsubmission button\b", "submit button"),
+    (r"页面提示", r"\bpage hint\b", "the page shows"),
+    (r"操作成功", r"\bsuccessful operation\b", "Operation Successful"),
+    (r"登录页面输入", r"\blogin page entered\b", "on the login page, enter"),
+    (r"点击登录", r"\bclicked login\b", "click login"),
+    (r"跳转至", r"\bjumped to\b", "jump to"),
+    (r"提示余额不足", r"\b(?:reminding of insufficient balance|shortfall in hint balance|alert the balance (?:is|to be) insufficient)\b", "the page shows 'Insufficient Balance'"),
+    (r"验证码错误", r"\bhint the wrong (?:authentication|verification) code\b", "the page shows 'Incorrect Verification Code'"),
+    (r"提示密码错误", r"\bwrong password hint\b", "the page shows 'Incorrect Password'"),
+    (r"未登录用户点击我的", r"\bdo not login user click on me and jump to login page\b", "when a user is not logged in, tapping 'Me' redirects to the login page"),
+    (r"点击忘记密码", r"\bclick to forget the password and get back to the password page\b", "click Forgot Password to go to the password recovery page"),
+    (r"接口返回超时", r"\bAPI returns timeout\b", "when the API times out"),
+    (r"返回超时", r"\breturns timeout\b", "times out"),
+    (r"前端展示", r"\bfront-?end display of\b", "the frontend shows"),
+    (r"网络异常", r"\bnetwork anomalies\b", "a network error"),
+    (r"重复提交", r"\brepeat submit\b|\brepeat orders\b", "submit the order repeatedly"),
+    (r"提交后页面刷新", r"\bupdate page after submission\b", "after submission, the page refreshes"),
+    (r"加载正常", r"\bload normal\b", "loads normally"),
+    (r"返回上一页", r"\bback to previous page\b", "go back to the previous page"),
+    (r"数据保留", r"\bdata retention\b", "data is retained"),
+    (r"绑卡", r"\bbond card\b", "card binding"),
+    (r"绑卡", r"\bbinding card\b", "card binding"),
+    (r"绑卡", r"\bvalidate cards\b", "verify the card binding function"),
+    (r"页面展示暂无数据", r"\bpage display not available\b", "the page shows no data"),
+]
+
+_POST_EDIT_COMPILED: list[tuple[re.Pattern[str], re.Pattern[str], str]] = [
+    (re.compile(source), re.compile(target, re.IGNORECASE), replacement)
+    for source, target, replacement in POST_EDIT_RULES
+]
+
+_TRAILING_PUNCT_RE = re.compile(r"^(.+?)([。．.！!？?：:；;，,、]+)$")
+_PUNCT_TRANSLATION = {"。": ".", "．": ".", "！": "!", "？": "?", "：": ":", "；": ";", "，": ",", "、": ","}
+
+
+def lookup_phrase(line: str, phrases: Mapping[str, str] | None) -> str | None:
+    """Return the exact-match phrase translation for a short cell, if any."""
+    if not phrases:
+        return None
+    key = line.strip()
+    if key in phrases:
+        return phrases[key]
+    match = _TRAILING_PUNCT_RE.match(key)
+    if match:
+        core = match.group(1).strip()
+        if core in phrases:
+            tail = "".join(_PUNCT_TRANSLATION.get(ch, ch) for ch in match.group(2))
+            return phrases[core] + tail
+    return None
+
+
+def apply_post_edits(source: str, translation: str) -> str:
+    """Apply source-conditioned fixes and sentence-case normalization."""
+    result = translation
+    for source_re, target_re, replacement in _POST_EDIT_COMPILED:
+        if source_re.search(source):
+            result = target_re.sub(replacement, result)
+    result = normalize_english_spacing(result)
+    result = re.sub(r"\s+%", "%", result)
+    result = re.sub(r'"\s*([^"]*?)\s*"', r'"\1"', result)
+    if re.match(r"^[a-z][a-z]", result):
+        result = result[0].upper() + result[1:]
+    return result
+
 
 @dataclass(frozen=True)
 class LiteralRule:
@@ -722,6 +1366,7 @@ def translate_unique_lines(
     *,
     glossary: Mapping[str, str] | None = None,
     literal_rules: Sequence[LiteralRule] | None = None,
+    phrases: Mapping[str, str] | None = None,
     batch_size: int = DEFAULT_BATCH_SIZE,
     progress_callback: ProgressCallback | None = None,
 ) -> list[str]:
@@ -732,62 +1377,88 @@ def translate_unique_lines(
     if batch_size < 1:
         raise ValueError("batch_size 必须 >= 1")
 
+    results: list[str] = [""] * len(lines)
+    pending_indices: list[int] = []
+    for index, line in enumerate(lines):
+        exact = lookup_phrase(line, phrases)
+        if exact is not None:
+            results[index] = exact
+        else:
+            pending_indices.append(index)
+    if not pending_indices:
+        if progress_callback is not None:
+            progress_callback(len(lines), len(lines))
+        return results
+
+    pending_lines = [lines[index] for index in pending_indices]
     protector = GlossaryProtector(glossary, literal_rules)
     protected_lines: list[str] = []
     mappings: list[dict[str, str]] = []
-    for line in lines:
+    for line in pending_lines:
         protected, mapping = protector.protect(line)
         protected_lines.append(protected)
         mappings.append(mapping)
 
-    raw_results = _run_batches(engine, protected_lines, batch_size, progress_callback)
+    phrase_count = len(lines) - len(pending_lines)
+    total_lines = len(lines)
 
-    results: list[str] = [""] * len(lines)
+    def _progress(done: int, _total: int) -> None:
+        if progress_callback is not None:
+            progress_callback(min(phrase_count + done, total_lines), total_lines)
+
+    raw_results = _run_batches(
+        engine, protected_lines, batch_size, _progress if progress_callback is not None else None
+    )
+
+    pending_results: list[str] = [""] * len(pending_lines)
     fallback_indices: list[int] = []
     for index, (raw, mapping) in enumerate(zip(raw_results, mappings)):
         restored, ok = protector.restore(raw, mapping)
         if ok and restored.strip():
-            results[index] = restored
+            pending_results[index] = apply_post_edits(pending_lines[index], restored)
         else:
             fallback_indices.append(index)
 
-    if not fallback_indices:
-        return results
+    if fallback_indices:
+        # Fallback: translate the fragments around glossary terms and stitch fixed English in.
+        fallback_unique: dict[str, None] = {}
+        plans: list[tuple[int, list[tuple[str, str]]]] = []
+        for index in fallback_indices:
+            plan: list[tuple[str, str]] = []
+            for kind, segment in protector.segment(pending_lines[index]):
+                if kind in ("term", "fixed"):
+                    plan.append(("term", segment))
+                elif CHINESE_RE.search(segment):
+                    core = segment.strip()
+                    if core:
+                        plan.append(("translate", core))
+                        fallback_unique.setdefault(core, None)
+                else:
+                    fixed = segment.translate(_CJK_PUNCT_TRANS).strip()
+                    if fixed:
+                        plan.append(("fixed", fixed))
+            plans.append((index, plan))
 
-    # Fallback: translate the fragments around glossary terms and stitch fixed English in.
-    fallback_unique: dict[str, None] = {}
-    plans: list[tuple[int, list[tuple[str, str]]]] = []
-    for index in fallback_indices:
-        plan: list[tuple[str, str]] = []
-        for kind, segment in protector.segment(lines[index]):
-            if kind in ("term", "fixed"):
-                plan.append(("term", segment))
-            elif CHINESE_RE.search(segment):
-                core = segment.strip()
-                if core:
-                    plan.append(("translate", core))
-                    fallback_unique.setdefault(core, None)
-            else:
-                fixed = segment.translate(_CJK_PUNCT_TRANS).strip()
-                if fixed:
-                    plan.append(("fixed", fixed))
-        plans.append((index, plan))
+        fallback_translations = (
+            _run_batches(engine, list(fallback_unique), batch_size)
+            if fallback_unique
+            else []
+        )
+        fallback_map = dict(zip(fallback_unique, fallback_translations))
+        for index, plan in plans:
+            pieces: list[str] = []
+            for kind, value in plan:
+                if kind == "translate":
+                    pieces.append(fallback_map.get(value) or value)
+                else:
+                    pieces.append(value)
+            stitched = _join_fallback_pieces(pieces)
+            pending_results[index] = apply_post_edits(
+                pending_lines[index], stitched or pending_lines[index]
+            )
 
-    fallback_translations = (
-        _run_batches(engine, list(fallback_unique), batch_size)
-        if fallback_unique
-        else []
-    )
-    fallback_map = dict(zip(fallback_unique, fallback_translations))
-    for index, plan in plans:
-        pieces: list[str] = []
-        for kind, value in plan:
-            if kind == "translate":
-                pieces.append(fallback_map.get(value) or value)
-            else:
-                pieces.append(value)
-        stitched = _join_fallback_pieces(pieces)
-        results[index] = stitched or lines[index]
+    for pending_index, original_index in enumerate(pending_indices):
+        results[original_index] = pending_results[pending_index]
     return results
 
 
@@ -920,6 +1591,7 @@ def process_workbook(
     *,
     engine: TranslationEngine | None = None,
     glossary: Mapping[str, str] | None = None,
+    phrases: Mapping[str, str] | None = None,
     literal_protection: bool = False,
     batch_size: int = DEFAULT_BATCH_SIZE,
     progress_callback: ProgressCallback | None = None,
@@ -973,6 +1645,7 @@ def process_workbook(
             active_engine,
             glossary=glossary,
             literal_rules=DEFAULT_LITERAL_RULES if literal_protection else None,
+            phrases=phrases,
             batch_size=batch_size,
             progress_callback=progress_callback,
         )
@@ -1384,6 +2057,13 @@ def _process_cli_files(raw_files: Sequence[str], args: argparse.Namespace) -> in
     if glossary:
         label = "含内置默认术语" if include_defaults else "用户术语"
         print(f"已加载{label}: {glossary_path}（{len(glossary)} 条）")
+    phrases: dict[str, str] = {}
+    if include_defaults:
+        phrases.update(DEFAULT_PHRASES)
+        # User glossary entries override built-in phrase translations.
+        for key in list(phrases):
+            if key in glossary:
+                phrases[key] = glossary[key]
 
     model_dir = args.model_dir if args.model_dir is not None else default_model_dir()
     print(f"正在加载翻译模型: {model_dir}")
@@ -1421,6 +2101,7 @@ def _process_cli_files(raw_files: Sequence[str], args: argparse.Namespace) -> in
                 path,
                 engine=engine,
                 glossary=glossary,
+                phrases=phrases,
                 literal_protection=not args.no_literal_protection,
                 batch_size=args.batch_size,
                 progress_callback=progress.update,
