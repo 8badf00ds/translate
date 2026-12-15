@@ -14,6 +14,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -214,6 +215,32 @@ def _copy_assets(app_dir: Path, model_dir: Path) -> None:
         junk.unlink(missing_ok=True)
 
 
+def _normalize_zip_attributes(zip_path: Path) -> None:
+    """Write clean DOS attributes so Windows Explorer extracts normal files.
+
+    Python's make_archive on Windows can preserve hidden/system/directory bits
+    from st_file_attributes. A file marked as a directory or hidden can trigger
+    "Windows cannot access the specified device, path, or file" for a standard
+    user. Normalize every entry to ARCHIVE (files) or DIRECTORY (folders).
+    """
+    normalized = zip_path.with_name(zip_path.stem + ".normalized.zip")
+    try:
+        with zipfile.ZipFile(zip_path, "r") as source, zipfile.ZipFile(
+            normalized, "w"
+        ) as target:
+            for info in source.infolist():
+                data = source.read(info.filename)
+                clean = zipfile.ZipInfo(info.filename, date_time=info.date_time)
+                clean.compress_type = info.compress_type
+                clean.create_system = 0  # DOS/Windows attributes
+                clean.external_attr = (0x10 if info.is_dir() else 0x20) << 16
+                target.writestr(clean, data)
+        os.replace(normalized, zip_path)
+    except Exception:
+        normalized.unlink(missing_ok=True)
+        raise
+
+
 def _make_zip(dist_dir: Path, app_dir: Path, zip_name: str) -> Path:
     zip_path = dist_dir / zip_name
     if zip_path.exists():
@@ -222,7 +249,9 @@ def _make_zip(dist_dir: Path, app_dir: Path, zip_name: str) -> Path:
     archive = shutil.make_archive(
         str(base_name), "zip", root_dir=str(dist_dir), base_dir=app_dir.name
     )
-    return Path(archive)
+    result = Path(archive)
+    _normalize_zip_attributes(result)
+    return result
 
 
 def main(argv: list[str] | None = None) -> int:
