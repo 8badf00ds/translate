@@ -441,82 +441,80 @@
     }
     return restored;
   }
-  function getCellText(value) {
-    if (typeof value === "string") return value.startsWith("=") ? null : value;
-    if (value && typeof value === "object") {
-      if (Array.isArray(value.richText)) {
-        const text = value.richText
-          .map((run) => (run && typeof run.text === "string" ? run.text : ""))
-          .join("");
-        return text && !text.startsWith("=") ? text : null;
-      }
-      if (typeof value.text === "string" && typeof value.hyperlink === "string") {
-        return value.text.startsWith("=") ? null : value.text;
-      }
-    }
-    return null;
-  }
-  function setCellText(cell, originalValue, updatedText) {
-    if (originalValue && typeof originalValue === "object") {
-      if (Array.isArray(originalValue.richText)) {
-        // Flatten rich text to one translated string; cell-level style is preserved.
-        cell.value = updatedText;
-        return;
-      }
-      if (typeof originalValue.text === "string" && typeof originalValue.hyperlink === "string") {
-        cell.value = { ...originalValue, text: updatedText };
-        return;
-      }
-    }
-    cell.value = updatedText;
+  let workerRequestId = 0;
+  function requestWorker(worker, message, transfer) {
+    return new Promise((resolve, reject) => {
+      const id = ++workerRequestId;
+      const timeout = setTimeout(() => {
+        worker.removeEventListener("message", handler);
+        reject(new Error("工作簿处理超时，请拆分文件或改用桌面版"));
+      }, 180000);
+      const handler = (event) => {
+        const data = event.data;
+        if (!data || data.id !== id) return;
+        clearTimeout(timeout);
+        worker.removeEventListener("message", handler);
+        if (data.type === "error") reject(new Error(data.message || "工作簿处理失败"));
+        else resolve(data);
+      };
+      worker.addEventListener("message", handler);
+      worker.addEventListener("error", (event) => {
+        clearTimeout(timeout);
+        reject(new Error(event.message || "工作线程出错"));
+      }, { once: true });
+      worker.postMessage({ ...message, id }, transfer || []);
+    });
   }
   async function translateWorkbook(arrayBuffer, fileName) {
-    status("正在读取工作簿...");
-    const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(arrayBuffer);
-    const allCores = [];
-    const cellCores = [];
-    workbook.worksheets.forEach((worksheet) => {
-      worksheet.eachRow({ includeEmpty: false }, (row) => {
-        row.eachCell({ includeEmpty: false }, (cell) => {
-          const original = getCellText(cell.value);
-          if (original === null) return;
-          const cores = extractCores(original);
-          if (!cores.length) return;
-          cellCores.push({ cell, originalValue: cell.value, original, cores });
-          cores.forEach((core) => allCores.push(core));
-        });
-      });
-    });
-    const uniqueCores = [...new Set(allCores)];
-    if (!uniqueCores.length) {
-      status("未发现需要翻译的中文单元格");
-      return workbook;
+    status("正在后台读取工作簿...");
+    const worker = new Worker("./worker.js");
+    try {
+      const loaded = await requestWorker(worker, { type: "load", buffer: arrayBuffer }, [arrayBuffer]);
+      const targets = [];
+      const uniqueCores = [];
+      const seen = new Set();
+      for (const cell of loaded.cells) {
+        const cores = extractCores(cell.text);
+        if (!cores.length) continue;
+        targets.push({ ...cell, cores });
+        for (const core of cores) {
+          if (!seen.has(core)) {
+            seen.add(core);
+            uniqueCores.push(core);
+          }
+        }
+      }
+      if (!uniqueCores.length) status("未发现需要翻译的中文单元格");
+      else status(`发现 ${targets.length} 个候选单元格，${uniqueCores.length} 条唯一文本`);
+      const translated = uniqueCores.length ? await translateLines(uniqueCores) : [];
+      const map = new Map(uniqueCores.map((core, index) => [core, translated[index]]));
+      const updates = [];
+      for (const cell of targets) {
+        const translations = new Map(cell.cores.map((core) => [core, map.get(core) || core]));
+        const updated = rebuildCell(cell.text, translations);
+        if (updated !== cell.text) {
+          updates.push({ sheet: cell.sheet, row: cell.row, col: cell.col, kind: cell.kind, text: updated });
+        }
+      }
+      status(`正在后台生成 ${fileName.replace(/\.xlsx$/i, "")}_EN.xlsx...`);
+      const written = await requestWorker(worker, { type: "finish", updates });
+      return written.buffer;
+    } finally {
+      worker.terminate();
     }
-    status(`发现 ${cellCores.length} 个候选单元格，${uniqueCores.length} 条唯一文本`);
-    const translated = await translateLines(uniqueCores);
-    const map = new Map(uniqueCores.map((core, index) => [core, translated[index]]));
-    cellCores.forEach(({ cell, originalValue, original, cores }) => {
-      const translations = new Map(cores.map((core) => [core, map.get(core) || core]));
-      const updated = rebuildCell(original, translations);
-      if (updated !== original) setCellText(cell, originalValue, updated);
-    });
-    return workbook;
   }
-  function downloadWorkbook(workbook, fileName) {
+  function downloadWorkbook(buffer, fileName) {
     const base = fileName.replace(/\.xlsx$/i, "");
-    workbook.xlsx.writeBuffer().then((buffer) => {
-      const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `${base}_EN.xlsx`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(url);
-      status(`完成：已生成 ${link.download}`);
-    });
+    const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${base}_EN.xlsx`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    status(`完成：已生成 ${link.download}`);
   }
   async function handleFiles(files) {
     const xlsx = [...files].filter((file) => /\.xlsx$/i.test(file.name));
@@ -525,8 +523,8 @@
     try {
       for (const file of xlsx) {
         status(`处理文件: ${file.name}`);
-        const workbook = await translateWorkbook(await file.arrayBuffer(), file.name);
-        downloadWorkbook(workbook, file.name);
+        const buffer = await translateWorkbook(await file.arrayBuffer(), file.name);
+        downloadWorkbook(buffer, file.name);
       }
     } catch (error) {
       log(`错误: ${error && error.stack ? error.stack : error}`);

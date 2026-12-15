@@ -179,6 +179,7 @@ python scripts/build.py --allow-non-windows --no-zip --dist-dir /tmp/translate_d
 - 单元格兼容：富文本单元格（richText）会合并文本后翻译并扁平化为普通字符串（保留单元格级样式）；超链接单元格保留原链接并翻译显示文本；含前导换行、连续空行的多行文本按原始行序正确识别。
 - 中英混合：`prepare_web.py` 会按原始 `source.spm` 重写 `tokenizer.json` 的词表分数，使浏览器端分词与桌面版 CTranslate2 一致（上游 `tokenizer.json` 会把英文词合并成模型源端未见过的 token，导致中英混合输出乱码）；占位符还原失败时与桌面版一样按固定英文/中文片段分段翻译再拼接。
 - 性能与长文本：本地服务带 COOP/COEP 时自动启用多线程 WASM（最多 4 线程，否则回退单线程）；整行被术语/字面量覆盖时直接还原不调用模型；超过 480 source token 的长行按桌面版规则在句号/逗号处切分后分段翻译再拼接。
+- 大工作簿：xlsx 的读取与写回放到 Web Worker 中执行，避免 ExcelJS 在主线程解析复杂工作簿时卡死浏览器；页面会显示“正在后台读取工作簿/生成文件”阶段状态。
 - POC 限制：ONNX 量化模型质量略低于桌面 CTranslate2 版；该 ONNX 导出混合长度批量解码会退化，目前逐条翻译（WASM CPU 较慢）；图表/图片/透视表不保留；需要本机允许 PowerShell 监听本地端口。
 - 模型：`onnx-community/opus-mt-zh-en` @ `8e3032ebeebbacda779fe95efa64c03b962f83f3`（CC-BY-4.0），ONNX q8 约 246MB，完整网页包约 202MB。
 

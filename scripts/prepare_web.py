@@ -202,6 +202,11 @@ def verify(web_dir: Path) -> None:
     missing = [name for name in MODEL_FILES if not (web_dir / "models" / "opus-mt-zh-en" / name).is_file()]
     missing += [
         relative
+        for relative in ("index.html", "app.js", "worker.js", "serve.ps1", "start_browser.bat", "README.txt", "glossary.json")
+        if not (web_dir / relative).is_file()
+    ]
+    missing += [
+        relative
         for relative in VENDOR_FILES
         if not (web_dir / relative).is_file()
     ]

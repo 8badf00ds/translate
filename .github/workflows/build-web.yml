@@ -48,6 +48,7 @@ jobs:
               required = [
                   'ExcelTranslatorWeb/index.html',
                   'ExcelTranslatorWeb/app.js',
+                  'ExcelTranslatorWeb/worker.js',
                   'ExcelTranslatorWeb/serve.ps1',
                   'ExcelTranslatorWeb/start_browser.bat',
                   'ExcelTranslatorWeb/glossary.json',
