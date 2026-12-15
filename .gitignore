@@ -18,6 +18,8 @@ dist/
 # Converted model weights (built by scripts/prepare_model.py or CI)
 models/
 /models/
+web/vendor/
+web/models/
 
 # Local glossary (glossary.example.json is tracked)
 glossary.json

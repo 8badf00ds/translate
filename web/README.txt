@@ -1,0 +1,39 @@
+ExcelTranslator Web（离线浏览器版 POC）
+=====================================
+
+这是一个纯网页版：没有 exe、没有 Python、没有管理员权限，也不联网。
+所有翻译都在浏览器里用本地 ONNX 模型 + WebAssembly 完成。
+
+一、怎么用
+----------
+1. 把整个文件夹解压到自己的用户目录（例如桌面）。
+2. 双击 start_browser.bat。
+   它会用 PowerShell 在本机 127.0.0.1 启动一个临时静态服务器，并自动打开默认浏览器。
+   这个 bat 不是 exe，只负责起本地 HTTP 服务；关闭黑色窗口即停止服务。
+3. 页面打开后，点击“初始化翻译模型”，等待模型加载完成。
+4. 把 .xlsx 文件拖进页面，或点击区域选择文件。
+5. 浏览器会下载“<原文件名>_EN.xlsx”。
+
+二、术语表
+----------
+- 页面会自动读取同目录的 glossary.json，覆盖内置默认术语。
+- 可以编辑 glossary.json；格式与桌面版一致：{"中文": "English"}。
+- 没有 glossary.json 也能运行，使用内置 35 条常用业务术语。
+
+三、限制（POC）
+---------------
+- 使用 ONNX 量化模型，翻译质量与桌面版 CTranslate2 版本略有差异。
+- 逐条翻译（该 ONNX 导出对混合长度批量解码会出错），大表格会慢一些。
+- ExcelJS 能保留大部分样式、合并单元格、公式、列宽，但图表/图片/透视表不保留。
+- 需要本机有 PowerShell 和 Edge/Chrome；如果公司策略禁止 PowerShell 或本地端口，需要 IT 放行。
+- 模型文件较大（解压后约 260MB），首次加载需要几秒到几十秒。
+
+四、文件说明
+------------
+index.html          页面
+app.js              前端翻译/Excel 逻辑
+vendor/             transformers.js、ONNX Runtime Web、ExcelJS
+models/opus-mt-zh-en/  ONNX 量化模型 + tokenizer
+serve.ps1           本地静态服务器（PowerShell）
+start_browser.bat   启动器（无 exe）
+glossary.json       用户术语表

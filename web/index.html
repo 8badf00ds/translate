@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ExcelTranslator Web - 离线表格中译英</title>
+  <style>
+    :root { color-scheme: light; }
+    body { font-family: "Microsoft YaHei", system-ui, sans-serif; margin: 0; background: #f5f7fb; color: #1f2937; }
+    .wrap { max-width: 880px; margin: 40px auto; padding: 0 20px; }
+    h1 { font-size: 24px; margin: 0 0 8px; }
+    .sub { color: #6b7280; margin-bottom: 24px; }
+    .card { background: white; border: 1px solid #e5e7eb; border-radius: 12px; padding: 24px; box-shadow: 0 2px 10px rgba(0,0,0,.04); }
+    #drop { border: 2px dashed #94a3b8; border-radius: 12px; padding: 48px 20px; text-align: center; cursor: pointer; transition: .15s; background: #f8fafc; }
+    #drop.hover { border-color: #2563eb; background: #eff6ff; }
+    #drop strong { display: block; font-size: 18px; margin-bottom: 8px; }
+    #drop span { color: #6b7280; }
+    .bar { height: 10px; background: #e5e7eb; border-radius: 99px; overflow: hidden; margin: 18px 0 8px; }
+    .bar > div { height: 100%; width: 0; background: #2563eb; transition: width .2s; }
+    #status { font-size: 14px; color: #4b5563; min-height: 22px; }
+    #log { margin-top: 16px; padding: 12px; background: #111827; color: #e5e7eb; border-radius: 8px; font: 12px/1.6 ui-monospace, monospace; white-space: pre-wrap; max-height: 260px; overflow: auto; }
+    button { padding: 10px 18px; border: 0; border-radius: 8px; background: #2563eb; color: white; cursor: pointer; font-size: 15px; }
+    button:disabled { background: #9ca3af; cursor: not-allowed; }
+    .hidden { display: none; }
+    .note { margin-top: 18px; font-size: 13px; color: #6b7280; line-height: 1.7; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>ExcelTranslator Web</h1>
+    <div class="sub">离线浏览器版 · 拖入 .xlsx，自动下载 &lt;原名&gt;_EN.xlsx</div>
+    <div class="card">
+      <div id="drop">
+        <strong>把 .xlsx 文件拖到这里</strong>
+        <span>或点击此区域选择文件 · 全部在本地处理，不联网</span>
+      </div>
+      <input id="file" type="file" accept=".xlsx" multiple class="hidden" />
+      <div class="bar"><div id="progress"></div></div>
+      <div id="status">准备就绪。首次加载模型可能需要几十秒。</div>
+      <div style="margin-top:16px">
+        <button id="init" disabled>初始化翻译模型</button>
+      </div>
+      <div id="log" class="hidden"></div>
+      <div class="note">
+        支持：含中文的字符串单元格、中英混杂、多行文本、公式跳过、样式保留。<br />
+        术语表：把 glossary.json 放在本文件夹内即可覆盖内置术语。
+      </div>
+    </div>
+  </div>
+
+  <script src="./vendor/exceljs.min.js"></script>
+  <script type="importmap">
+  {
+    "imports": {
+      "onnxruntime-web": "./vendor/ort/ort.all.min.mjs",
+      "onnxruntime-common": "./vendor/ort-common/esm/index.js"
+    }
+  }
+  </script>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

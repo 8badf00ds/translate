@@ -1,0 +1,322 @@
+/* ExcelTranslator Web - offline browser translation POC */
+import * as transformersModule from "./vendor/transformers.web.min.js";
+window.transformers = transformersModule;
+
+(() => {
+  "use strict";
+
+  const DEFAULT_GLOSSARY = {
+    "产品名称": "Product Name", "产品描述": "Product Description", "客户名称": "Customer Name",
+    "供应商名称": "Supplier Name", "合同金额": "Contract Amount", "订单金额": "Order Amount",
+    "合同编号": "Contract No.", "订单编号": "Order No.", "负责人": "Owner", "备注": "Remarks",
+    "状态": "Status", "已完成": "Completed", "进行中": "In Progress", "未开始": "Not Started",
+    "待定": "TBD", "不适用": "N/A", "截止日期": "Due Date", "交付日期": "Delivery Date",
+    "创建日期": "Created Date", "更新时间": "Updated At", "数量": "Quantity", "单价": "Unit Price",
+    "总价": "Total Amount", "合计": "Total", "税率": "Tax Rate", "销售额": "Sales Amount",
+    "同比增长": "YoY Growth", "环比增长": "MoM Growth", "联系电话": "Contact Number",
+    "电话号码": "Phone Number", "邮箱地址": "Email Address", "有限公司": "Co., Ltd.",
+    "华东大区": "East China Region", "发票抬头": "Invoice Title", "序号": "No.",
+  };
+
+  const LITERAL_RULES = [
+    { name: "date", re: /\d{4}[-/年]\d{1,2}[-/月]\d{1,2}日?/g,
+      replace: (m) => { const p = m[0].match(/\d+/g); return p && p.length >= 3 ? `${p[0].padStart(4,"0")}-${p[1].padStart(2,"0")}-${p[2].padStart(2,"0")}` : m[0]; } },
+    { name: "cny", re: /(\d[\d,]*(?:\.\d+)?)\s*(?:元|人民币|RMB|￥|¥)/g, replace: (m) => `CNY ${m[1]}` },
+    { name: "phone", re: /(?<!\d)(?:\+?86[-\s]?)?(?:1[3-9]\d-\d{4}-\d{4}|1[3-9]\d{9})(?!\d)|(?<!\d)0\d{2,3}-\d{7,8}(?!\d)/g, replace: (m) => m[0] },
+    { name: "email", re: /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, replace: (m) => m[0] },
+    { name: "url", re: /https?:\/\/[^\s，。；、）)]+/g, replace: (m) => m[0] },
+    { name: "version", re: /\bv?\d+\.\d+(?:\.\d+)+\b/g, replace: (m) => m[0] },
+    { name: "idcode", re: /\b[A-Za-z]{2,}[-_]?\d{4,}\b/g, replace: (m) => m[0] },
+    { name: "time", re: /\b\d{1,2}:\d{2}(?::\d{2})?\b/g, replace: (m) => m[0] },
+    { name: "percent", re: /\b\d+(?:\.\d+)?\s*%\b/g, replace: (m) => m[0] },
+    { name: "longnum", re: /\b\d{6,}\b/g, replace: (m) => m[0] },
+  ];
+
+  const CHINESE_RE = /[\u4e00-\u9fff]/;
+  const LINE_BREAK_RE = /(\r\n|\n|\r)/g;
+  let translator = null;
+  let glossary = { ...DEFAULT_GLOSSARY };
+  let glossaryRegex = buildGlossaryRegex(glossary);
+
+  const $ = (id) => document.getElementById(id);
+  const logEl = $("log");
+  const statusEl = $("status");
+  const progressEl = $("progress");
+  const initBtn = $("init");
+
+  function log(message) {
+    logEl.classList.remove("hidden");
+    const time = new Date().toLocaleTimeString("zh-CN", { hour12: false });
+    logEl.textContent += `[${time}] ${message}\n`;
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+  function status(message) { statusEl.textContent = message; log(message); }
+  function progress(done, total) {
+    const pct = total ? Math.round((done / total) * 100) : 0;
+    progressEl.style.width = `${pct}%`;
+    statusEl.textContent = `进度 ${done}/${total} (${pct}%)`;
+  }
+  function escapeRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+  function buildGlossaryRegex(g) {
+    const keys = Object.keys(g).sort((a, b) => b.length - a.length);
+    return keys.length ? new RegExp(keys.map(escapeRe).join("|"), "g") : null;
+  }
+  function normalizeSpacing(text) {
+    return text.replace(/\s+/g, " ").trim()
+      .replace(/\s+([,.;:!?%)\]])/g, "$1")
+      .replace(/([(\[])\s+/g, "$1");
+  }
+  function findMatches(text) {
+    const raw = [];
+    if (glossaryRegex) {
+      glossaryRegex.lastIndex = 0;
+      let m;
+      while ((m = glossaryRegex.exec(text)) !== null) {
+        raw.push({ start: m.index, end: m.index + m[0].length, fixed: glossary[m[0]], priority: 0 });
+        if (!m[0]) glossaryRegex.lastIndex += 1;
+      }
+    }
+    LITERAL_RULES.forEach((rule, index) => {
+      rule.re.lastIndex = 0;
+      let m;
+      while ((m = rule.re.exec(text)) !== null) {
+        raw.push({ start: m.index, end: m.index + m[0].length, fixed: rule.replace(m), priority: index + 1 });
+        if (!m[0]) rule.re.lastIndex += 1;
+      }
+    });
+    raw.sort((a, b) => a.start - b.start || (b.end - b.start) - (a.end - a.start) || a.priority - b.priority);
+    const accepted = [];
+    let lastEnd = 0;
+    for (const item of raw) {
+      if (item.start < lastEnd) continue;
+      accepted.push(item);
+      lastEnd = item.end;
+    }
+    return accepted;
+  }
+  function protect(text) {
+    const matches = findMatches(text);
+    if (!matches.length) return { text, mapping: {} };
+    let prefix = "XQZ";
+    const pad = (i) => `${prefix}${i}QX`;
+    while (matches.some((_, i) => text.includes(pad(i)))) prefix += "X";
+    let result = "";
+    const mapping = {};
+    let last = 0;
+    matches.forEach((match, index) => {
+      result += text.slice(last, match.start);
+      const token = pad(index);
+      mapping[token] = match.fixed;
+      result += token;
+      last = match.end;
+    });
+    result += text.slice(last);
+    return { text: result, mapping };
+  }
+  function restore(translated, mapping) {
+    let result = translated;
+    const tokens = Object.keys(mapping);
+    if (!tokens.length) return { ok: true, text: result };
+    for (const token of tokens) {
+      const pattern = new RegExp(token.split("").map(escapeRe).join("[\\s\\-_]*"), "gi");
+      const matches = [...result.matchAll(pattern)];
+      if (matches.length !== 1) return { ok: false, text: translated };
+      const match = matches[0];
+      result = result.slice(0, match.index) + ` ${mapping[token]} ` + result.slice(match.index + match[0].length);
+    }
+    return { ok: true, text: normalizeSpacing(result) };
+  }
+  function splitLineSegments(text) {
+    const parts = text.split(LINE_BREAK_RE);
+    LINE_BREAK_RE.lastIndex = 0;
+    return parts.filter((p) => p !== "").map((part, index) => ({ isBreak: index % 2 === 1, part }));
+  }
+  function extractCores(text) {
+    const cores = [];
+    for (const segment of splitLineSegments(text)) {
+      if (segment.isBreak) continue;
+      const core = segment.part.replace(/^\s+|\s+$/g, "");
+      if (core && CHINESE_RE.test(core)) cores.push(core);
+    }
+    return cores;
+  }
+  function rebuildCell(text, translations) {
+    let result = "";
+    for (const segment of splitLineSegments(text)) {
+      if (segment.isBreak) { result += segment.part; continue; }
+      const leading = (segment.part.match(/^\s*/) || [""])[0];
+      const trailing = (segment.part.match(/\s*$/) || [""])[0];
+      const core = segment.part.slice(leading.length, segment.part.length - trailing.length);
+      if (core && CHINESE_RE.test(core) && translations.has(core)) {
+        result += leading + translations.get(core) + trailing;
+      } else {
+        result += segment.part;
+      }
+    }
+    return result;
+  }
+  async function loadUserGlossary() {
+    try {
+      const response = await fetch("./glossary.json", { cache: "no-store" });
+      if (!response.ok) return;
+      const user = await response.json();
+      for (const [key, value] of Object.entries(user)) {
+        if (typeof key === "string" && typeof value === "string" && key.trim()) glossary[key.trim()] = value.trim();
+      }
+      glossaryRegex = buildGlossaryRegex(glossary);
+      log(`已加载用户术语表 ${Object.keys(user).length} 条`);
+    } catch (error) {
+      log("未找到用户术语表，使用内置术语表");
+    }
+  }
+  async function initTranslator() {
+    if (translator) return translator;
+    if (!window.transformers) throw new Error("transformers.js 未加载");
+    const env = window.transformers.env;
+    env.allowLocalModels = true;
+    env.allowRemoteModels = false;
+    env.localModelPath = "./models/";
+    if (env.backends && env.backends.onnx && env.backends.onnx.wasm) {
+      env.backends.onnx.wasm.wasmPaths = new URL("./vendor/", window.location.href).href;
+      env.backends.onnx.wasm.numThreads = 1;
+    }
+    status("正在加载离线翻译模型，请稍候...");
+    translator = await window.transformers.pipeline("translation", "opus-mt-zh-en", {
+      dtype: "q8",
+      device: "wasm",
+      progress_callback: (p) => {
+        if (p.status === "progress" && p.progress) log(`模型加载 ${p.file || ""} ${Math.round(p.progress)}%`);
+      },
+    });
+    log("翻译模型加载完成");
+    return translator;
+  }
+  async function translateLines(lines) {
+    const engine = await initTranslator();
+    const unique = [];
+    const seen = new Set();
+    const mappingByLine = [];
+    for (const line of lines) {
+      const protectedLine = protect(line);
+      mappingByLine.push(protectedLine.mapping);
+      if (!seen.has(protectedLine.text)) {
+        seen.add(protectedLine.text);
+        unique.push(protectedLine.text);
+      }
+    }
+    const translated = [];
+    // This ONNX Marian export mis-generates when a padded batch has mixed lengths;
+    // translate one line at a time for correctness (WASM CPU is the bottleneck anyway).
+    for (let index = 0; index < unique.length; index++) {
+      const output = await engine(unique[index], {
+        max_new_tokens: 256,
+      });
+      const item = Array.isArray(output) ? output[0] : output;
+      translated.push(item && item.translation_text ? item.translation_text : "");
+      progress(index + 1, unique.length);
+    }
+    const map = new Map();
+    unique.forEach((protectedLine, index) => map.set(protectedLine, translated[index] || protectedLine));
+    const restored = [];
+    for (let i = 0; i < lines.length; i++) {
+      const protectedLine = protect(lines[i]).text;
+      const raw = map.get(protectedLine) || lines[i];
+      const result = restore(raw, mappingByLine[i]);
+      if (!result.ok) log(`占位符还原失败，使用模型原文: ${raw.slice(0, 120)}`);
+      restored.push(result.text);
+    }
+    return restored;
+  }
+  async function translateWorkbook(arrayBuffer, fileName) {
+    status("正在读取工作簿...");
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(arrayBuffer);
+    const allCores = [];
+    const cellCores = [];
+    workbook.worksheets.forEach((worksheet) => {
+      worksheet.eachRow({ includeEmpty: false }, (row) => {
+        row.eachCell({ includeEmpty: false }, (cell) => {
+          if (typeof cell.value !== "string") return;
+          if (cell.value.startsWith("=")) return;
+          const cores = extractCores(cell.value);
+          if (!cores.length) return;
+          cellCores.push({ cell, original: cell.value, cores });
+          cores.forEach((core) => allCores.push(core));
+        });
+      });
+    });
+    const uniqueCores = [...new Set(allCores)];
+    if (!uniqueCores.length) {
+      status("未发现需要翻译的中文单元格");
+      return workbook;
+    }
+    status(`发现 ${cellCores.length} 个候选单元格，${uniqueCores.length} 条唯一文本`);
+    const translated = await translateLines(uniqueCores);
+    const map = new Map(uniqueCores.map((core, index) => [core, translated[index]]));
+    cellCores.forEach(({ cell, original, cores }) => {
+      const translations = new Map(cores.map((core) => [core, map.get(core) || core]));
+      const updated = rebuildCell(original, translations);
+      if (updated !== original) cell.value = updated;
+    });
+    return workbook;
+  }
+  function downloadWorkbook(workbook, fileName) {
+    const base = fileName.replace(/\.xlsx$/i, "");
+    workbook.xlsx.writeBuffer().then((buffer) => {
+      const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${base}_EN.xlsx`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      status(`完成：已生成 ${link.download}`);
+    });
+  }
+  async function handleFiles(files) {
+    const xlsx = [...files].filter((file) => /\.xlsx$/i.test(file.name));
+    if (!xlsx.length) { status("请选择 .xlsx 文件"); return; }
+    initBtn.disabled = true;
+    try {
+      for (const file of xlsx) {
+        status(`处理文件: ${file.name}`);
+        const workbook = await translateWorkbook(await file.arrayBuffer(), file.name);
+        downloadWorkbook(workbook, file.name);
+      }
+    } catch (error) {
+      log(`错误: ${error && error.stack ? error.stack : error}`);
+      status(`处理失败: ${error && error.message ? error.message : error}`);
+    } finally {
+      initBtn.disabled = false;
+    }
+  }
+
+  const drop = $("drop");
+  const fileInput = $("file");
+  drop.addEventListener("click", () => fileInput.click());
+  drop.addEventListener("dragover", (event) => { event.preventDefault(); drop.classList.add("hover"); });
+  drop.addEventListener("dragleave", () => drop.classList.remove("hover"));
+  drop.addEventListener("drop", (event) => {
+    event.preventDefault();
+    drop.classList.remove("hover");
+    handleFiles(event.dataTransfer.files);
+  });
+  fileInput.addEventListener("change", () => handleFiles(fileInput.files));
+  initBtn.addEventListener("click", async () => {
+    initBtn.disabled = true;
+    try {
+      await loadUserGlossary();
+      await initTranslator();
+      status("模型已就绪，可以拖入 xlsx 文件");
+    } catch (error) {
+      log(`初始化失败: ${error && error.stack ? error.stack : error}`);
+      status(`初始化失败: ${error && error.message ? error.message : error}`);
+    } finally {
+      initBtn.disabled = false;
+    }
+  });
+  initBtn.disabled = false;
+  loadUserGlossary().catch(() => {});
+})();
