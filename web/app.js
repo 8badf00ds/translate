@@ -32,6 +32,7 @@
   const CHINESE_RE = /[\u4e00-\u9fff]/;
   const LINE_BREAK_RE = /(\r\n|\n|\r)/g;
   let translator = null;
+  let translatorPromise = null;
   let glossary = { ...DEFAULT_GLOSSARY };
   let glossaryRegex = buildGlossaryRegex(glossary);
 
@@ -210,8 +211,7 @@
       log("未找到用户术语表，使用内置术语表");
     }
   }
-  async function initTranslator() {
-    if (translator) return translator;
+  async function loadTranslator() {
     if (!window.transformers) {
       window.transformers = await import("./vendor/transformers.web.min.js");
     }
@@ -246,6 +246,16 @@
     });
     log("翻译模型加载完成");
     return translator;
+  }
+  function initTranslator() {
+    if (translator) return Promise.resolve(translator);
+    if (!translatorPromise) {
+      translatorPromise = loadTranslator().catch((error) => {
+        translatorPromise = null;
+        throw error;
+      });
+    }
+    return translatorPromise;
   }
   const MAX_SOURCE_TOKENS = 480;
   const PRIMARY_BREAK_RE = /[^。！？!?；;]+[。！？!?；;]*|[。！？!?；;]+/g;
@@ -445,31 +455,42 @@
   function requestWorker(worker, message, transfer) {
     return new Promise((resolve, reject) => {
       const id = ++workerRequestId;
-      const timeout = setTimeout(() => {
-        worker.removeEventListener("message", handler);
-        reject(new Error("工作簿处理超时，请拆分文件或改用桌面版"));
-      }, 180000);
-      const handler = (event) => {
+      const cleanup = () => {
+        clearTimeout(timeout);
+        worker.removeEventListener("message", onMessage);
+        worker.removeEventListener("error", onError);
+      };
+      const onMessage = (event) => {
         const data = event.data;
         if (!data || data.id !== id) return;
-        clearTimeout(timeout);
-        worker.removeEventListener("message", handler);
+        cleanup();
         if (data.type === "error") reject(new Error(data.message || "工作簿处理失败"));
         else resolve(data);
       };
-      worker.addEventListener("message", handler);
-      worker.addEventListener("error", (event) => {
-        clearTimeout(timeout);
+      const onError = (event) => {
+        cleanup();
         reject(new Error(event.message || "工作线程出错"));
-      }, { once: true });
+      };
+      const timeout = setTimeout(() => {
+        cleanup();
+        reject(new Error("工作簿处理超时，请拆分文件或改用桌面版"));
+      }, 180000);
+      worker.addEventListener("message", onMessage);
+      worker.addEventListener("error", onError);
       worker.postMessage({ ...message, id }, transfer || []);
     });
   }
   async function translateWorkbook(arrayBuffer, fileName) {
+    progressEl.style.width = "0%";
     status("正在后台读取工作簿...");
+    const startedAt = Date.now();
     const worker = new Worker("./worker.js");
+    const elapsedTimer = setInterval(() => {
+      statusEl.textContent = `正在后台读取工作簿... 已用 ${Math.round((Date.now() - startedAt) / 1000)}s`;
+    }, 1000);
     try {
       const loaded = await requestWorker(worker, { type: "load", buffer: arrayBuffer }, [arrayBuffer]);
+      clearInterval(elapsedTimer);
       const targets = [];
       const uniqueCores = [];
       const seen = new Set();
@@ -500,6 +521,7 @@
       const written = await requestWorker(worker, { type: "finish", updates });
       return written.buffer;
     } finally {
+      clearInterval(elapsedTimer);
       worker.terminate();
     }
   }
@@ -516,9 +538,12 @@
     URL.revokeObjectURL(url);
     status(`完成：已生成 ${link.download}`);
   }
+  let busy = false;
   async function handleFiles(files) {
+    if (busy) { status("正在处理文件，请稍候..."); return; }
     const xlsx = [...files].filter((file) => /\.xlsx$/i.test(file.name));
     if (!xlsx.length) { status("请选择 .xlsx 文件"); return; }
+    busy = true;
     initBtn.disabled = true;
     try {
       for (const file of xlsx) {
@@ -530,6 +555,7 @@
       log(`错误: ${error && error.stack ? error.stack : error}`);
       status(`处理失败: ${error && error.message ? error.message : error}`);
     } finally {
+      busy = false;
       initBtn.disabled = false;
     }
   }
