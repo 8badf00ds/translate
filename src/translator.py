@@ -12,6 +12,7 @@ import os
 import re
 import shlex
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -1216,9 +1217,21 @@ def _run_diagnostics(args: argparse.Namespace) -> int:
     print(f"  程序目录: {app_dir}")
     print(f"  当前目录: {Path.cwd()}")
     print(
-        "  当前用户: "
+        "  当前用户(环境变量): "
         + str(os.environ.get("USERNAME") or os.environ.get("USER") or "<未知>")
     )
+    if os.name == "nt":
+        try:
+            whoami = subprocess.check_output(
+                ["whoami"], text=True, errors="replace", timeout=10
+            ).strip()
+            print(f"  当前用户(whoami): {whoami}")
+            groups = subprocess.check_output(
+                ["whoami", "/groups"], text=True, errors="replace", timeout=10
+            )
+            print(f"  管理员组(S-1-5-32-544): {'是' if 'S-1-5-32-544' in groups else '否'}")
+        except Exception as exc:
+            print(f"  用户身份检测: 无法判断 - {exc}")
     print(f"  临时目录: {tempfile.gettempdir()}")
     print(f"  冻结运行: {bool(getattr(sys, 'frozen', False))}")
     print(f"  Python: {sys.version.split()[0]}")
