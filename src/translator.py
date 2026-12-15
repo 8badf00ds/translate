@@ -15,6 +15,7 @@ import shutil
 import sys
 import tempfile
 import time
+from collections import Counter
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -37,6 +38,97 @@ MODEL_DATA_FILES = (
     "target_vocabulary.txt",
     "vocabulary.json",
     "vocabulary.txt",
+)
+
+# Shipped with the tool. Users can override any entry in glossary.json.
+# Keep entries multi-character to avoid accidentally rewriting unrelated words.
+DEFAULT_GLOSSARY: dict[str, str] = {
+    "产品名称": "Product Name",
+    "产品描述": "Product Description",
+    "客户名称": "Customer Name",
+    "供应商名称": "Supplier Name",
+    "合同金额": "Contract Amount",
+    "订单金额": "Order Amount",
+    "合同编号": "Contract No.",
+    "订单编号": "Order No.",
+    "负责人": "Owner",
+    "备注": "Remarks",
+    "状态": "Status",
+    "已完成": "Completed",
+    "进行中": "In Progress",
+    "未开始": "Not Started",
+    "待定": "TBD",
+    "不适用": "N/A",
+    "截止日期": "Due Date",
+    "交付日期": "Delivery Date",
+    "创建日期": "Created Date",
+    "更新时间": "Updated At",
+    "数量": "Quantity",
+    "单价": "Unit Price",
+    "总价": "Total Amount",
+    "合计": "Total",
+    "税率": "Tax Rate",
+    "销售额": "Sales Amount",
+    "同比增长": "YoY Growth",
+    "环比增长": "MoM Growth",
+    "联系电话": "Contact Number",
+    "电话号码": "Phone Number",
+    "邮箱地址": "Email Address",
+    "有限公司": "Co., Ltd.",
+    "华东大区": "East China Region",
+    "发票抬头": "Invoice Title",
+    "序号": "No.",
+}
+
+
+@dataclass(frozen=True)
+class LiteralRule:
+    """A regex that protects a literal and a function producing its fixed English form."""
+
+    name: str
+    pattern: re.Pattern[str]
+    replacer: Callable[[re.Match[str]], str]
+
+
+def _keep_literal(match: re.Match[str]) -> str:
+    return match.group(0)
+
+
+def _date_to_iso(match: re.Match[str]) -> str:
+    parts = re.findall(r"\d+", match.group(0))
+    if len(parts) < 3:
+        return match.group(0)
+    year, month, day = parts[:3]
+    return f"{int(year):04d}-{int(month):02d}-{int(day):02d}"
+
+
+def _cny_amount(match: re.Match[str]) -> str:
+    return f"CNY {match.group(1)}"
+
+
+# Order matters only for equal-length overlaps; earlier rules win.
+DEFAULT_LITERAL_RULES: tuple[LiteralRule, ...] = (
+    LiteralRule("date", re.compile(r"\d{4}[-/年]\d{1,2}[-/月]\d{1,2}日?"), _date_to_iso),
+    LiteralRule("cny", re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*(?:元|人民币|RMB|￥|¥)"), _cny_amount),
+    LiteralRule(
+        "phone_cn",
+        re.compile(
+            r"(?<!\d)(?:\+?86[-\s]?)?(?:1[3-9]\d-\d{4}-\d{4}|1[3-9]\d{9})(?!\d)"
+            r"|(?<!\d)0\d{2,3}-\d{7,8}(?!\d)"
+        ),
+        _keep_literal,
+    ),
+    LiteralRule(
+        "email",
+        re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"),
+        _keep_literal,
+    ),
+    LiteralRule("url", re.compile(r"https?://[^\s，。；、）)]+"), _keep_literal),
+    LiteralRule("version", re.compile(r"\bv?\d+\.\d+(?:\.\d+)+\b"), _keep_literal),
+    LiteralRule("id_code", re.compile(r"\b[A-Za-z]{2,}[-_]?\d{4,}\b"), _keep_literal),
+    LiteralRule("time", re.compile(r"\b\d{1,2}:\d{2}(?::\d{2})?\b"), _keep_literal),
+    LiteralRule("percent", re.compile(r"\b\d+(?:\.\d+)?\s*%\b"), _keep_literal),
+    LiteralRule("long_number", re.compile(r"\b\d{6,}\b"), _keep_literal),
 )
 
 DEFAULT_BATCH_SIZE = 32
@@ -178,6 +270,99 @@ def load_glossary(path: Path | str | None) -> dict[str, str]:
     return result
 
 
+def load_effective_glossary(
+    user_path: Path | str | None = None,
+    *,
+    defaults_path: Path | str | None = None,
+    include_defaults: bool = True,
+) -> dict[str, str]:
+    """Merge built-in defaults, an optional defaults file, and the user glossary."""
+    result: dict[str, str] = dict(DEFAULT_GLOSSARY) if include_defaults else {}
+    if include_defaults:
+        default_file = (
+            Path(defaults_path)
+            if defaults_path is not None
+            else get_app_dir() / "glossary.default.json"
+        )
+        try:
+            result.update(load_glossary(default_file))
+        except GlossaryError:
+            # A broken generated defaults file must not stop the tool; embedded
+            # defaults are already loaded.
+            pass
+    user_file = user_path if user_path is not None else default_glossary_path()
+    result.update(load_glossary(user_file))
+    return result
+
+
+SUGGEST_STOPWORDS = frozenset(
+    {
+        "我们", "你们", "他们", "这个", "那个", "这些", "那些", "可以", "没有", "一个",
+        "一种", "不是", "但是", "以及", "或者", "对于", "关于", "通过", "进行", "使用",
+        "需要", "应该", "已经", "可能", "如果", "因为", "所以", "然后", "并且", "而且",
+        "其中", "之间", "时候", "情况", "问题", "内容", "信息", "数据", "文件", "表格",
+        "工作", "公司", "有限", "不能", "这样", "那样", "一下", "一些", "很多", "比较",
+        "非常", "主要", "包括", "其他", "另外", "根据", "按照", "同时", "目前", "现在",
+        "未来", "之前", "之后", "以上", "以下", "左右", "名称", "金额", "日期",
+        "编号", "价格", "地址", "人员", "记录", "项目", "类型",
+    }
+)
+
+
+def suggest_glossary_terms(
+    paths: Iterable[Path | str],
+    *,
+    min_count: int = 3,
+    top: int = 50,
+    existing: Mapping[str, str] | None = None,
+) -> dict[str, str]:
+    """Find repeated Chinese n-grams in workbooks as glossary candidates."""
+    counts: Counter[str] = Counter()
+    existing_keys = set((existing or {}).keys())
+
+    for raw in paths:
+        path = Path(raw).expanduser().resolve()
+        if not path.is_file() or path.suffix.lower() != ".xlsx":
+            continue
+        try:
+            workbook = load_workbook(filename=str(path), read_only=True, data_only=True)
+        except Exception:
+            continue
+        try:
+            for worksheet in workbook.worksheets:
+                for row in worksheet.iter_rows(values_only=True):
+                    for value in row:
+                        if not isinstance(value, str):
+                            continue
+                        if value.startswith("=") or not CHINESE_RE.search(value):
+                            continue
+                        for run in re.findall(r"[\u4e00-\u9fff]{2,12}", value):
+                            max_size = min(6, len(run))
+                            for size in range(2, max_size + 1):
+                                for start in range(len(run) - size + 1):
+                                    counts[run[start : start + size]] += 1
+        finally:
+            workbook.close()
+
+    candidates: list[tuple[str, int]] = []
+    for term, count in counts.items():
+        if count < min_count or term in existing_keys or term in SUGGEST_STOPWORDS:
+            continue
+        if term[-1] in "的了和在与及或为":
+            continue
+        candidates.append((term, count))
+    candidates.sort(key=lambda item: (item[1] * len(item[0]), item[1], len(item[0])), reverse=True)
+
+    accepted: list[tuple[str, int]] = []
+    for term, count in candidates:
+        if any(term in other and count <= other_count * 1.2 for other, other_count in accepted):
+            continue
+        accepted.append((term, count))
+        if len(accepted) >= top:
+            break
+    return {term: "" for term, _ in accepted}
+
+
 def normalize_english_spacing(text: str) -> str:
     """Collapse whitespace and remove spaces that NMT may add around punctuation."""
     text = re.sub(r"\s+", " ", text).strip()
@@ -194,13 +379,17 @@ def _placeholder_pattern(token: str) -> re.Pattern[str]:
 
 
 class GlossaryProtector:
-    """Replace glossary terms with NMT-friendly ASCII placeholders and restore them.
+    """Replace glossary terms and literals with ASCII placeholders, then restore.
 
     If the model drops, duplicates or mangles a placeholder, ``restore`` reports
-    failure and the caller falls back to translating around fixed glossary terms.
+    failure and the caller falls back to translating around fixed English parts.
     """
 
-    def __init__(self, glossary: Mapping[str, str] | None) -> None:
+    def __init__(
+        self,
+        glossary: Mapping[str, str] | None,
+        literal_rules: Sequence[LiteralRule] | None = None,
+    ) -> None:
         self.glossary: dict[str, str] = {}
         if glossary:
             for key, value in glossary.items():
@@ -212,15 +401,38 @@ class GlossaryProtector:
             if self._keys
             else None
         )
+        self._literal_rules = list(literal_rules or [])
 
     @property
     def enabled(self) -> bool:
-        return self._pattern is not None
+        return self._pattern is not None or bool(self._literal_rules)
+
+    def _find_matches(self, text: str) -> list[tuple[int, int, str, str]]:
+        """Return non-overlapping (start, end, fixed_english, kind) matches."""
+        raw: list[tuple[int, int, str, str, int]] = []
+        if self._pattern is not None:
+            for match in self._pattern.finditer(text):
+                raw.append(
+                    (match.start(), match.end(), self.glossary[match.group(0)], "term", 0)
+                )
+        for rule_index, rule in enumerate(self._literal_rules, 1):
+            for match in rule.pattern.finditer(text):
+                raw.append(
+                    (match.start(), match.end(), rule.replacer(match), "fixed", rule_index)
+                )
+        raw.sort(key=lambda item: (item[0], -(item[1] - item[0]), item[4]))
+
+        accepted: list[tuple[int, int, str, str]] = []
+        last_end = 0
+        for start, end, fixed, kind, _priority in raw:
+            if start < last_end:
+                continue
+            accepted.append((start, end, fixed, kind))
+            last_end = end
+        return accepted
 
     def protect(self, text: str) -> tuple[str, dict[str, str]]:
-        if not self._pattern:
-            return text, {}
-        matches = list(self._pattern.finditer(text))
+        matches = self._find_matches(text)
         if not matches:
             return text, {}
         prefix = "XQZ"
@@ -229,12 +441,12 @@ class GlossaryProtector:
         pieces: list[str] = []
         mapping: dict[str, str] = {}
         last = 0
-        for index, match in enumerate(matches):
-            pieces.append(text[last:match.start()])
+        for index, (start, end, fixed, _kind) in enumerate(matches):
+            pieces.append(text[last:start])
             token = f"{prefix}{index}QX"
-            mapping[token] = self.glossary[match.group(0)]
+            mapping[token] = fixed
             pieces.append(token)
-            last = match.end()
+            last = end
         pieces.append(text[last:])
         return "".join(pieces), mapping
 
@@ -247,21 +459,22 @@ class GlossaryProtector:
             if len(matches) != 1:
                 return translated, False
             match = matches[0]
-            # Pad with spaces so adjacent glossary terms / English words do not stick together.
+            # Pad with spaces so adjacent fixed English parts do not stick together.
             result = result[: match.start()] + f" {value} " + result[match.end() :]
         return normalize_english_spacing(result), True
 
     def segment(self, text: str) -> list[tuple[str, str]]:
-        """Split text into ('term', english) and ('text', untouched fragment) parts."""
-        if not self._pattern:
+        """Split text into ('term'/'fixed', english) and ('text', fragment) parts."""
+        matches = self._find_matches(text)
+        if not matches:
             return [("text", text)]
         parts: list[tuple[str, str]] = []
         last = 0
-        for match in self._pattern.finditer(text):
-            if match.start() > last:
-                parts.append(("text", text[last : match.start()]))
-            parts.append(("term", self.glossary[match.group(0)]))
-            last = match.end()
+        for start, end, fixed, kind in matches:
+            if start > last:
+                parts.append(("text", text[last:start]))
+            parts.append((kind, fixed))
+            last = end
         if last < len(text):
             parts.append(("text", text[last:]))
         return parts
@@ -507,6 +720,7 @@ def translate_unique_lines(
     engine: TranslationEngine,
     *,
     glossary: Mapping[str, str] | None = None,
+    literal_rules: Sequence[LiteralRule] | None = None,
     batch_size: int = DEFAULT_BATCH_SIZE,
     progress_callback: ProgressCallback | None = None,
 ) -> list[str]:
@@ -517,7 +731,7 @@ def translate_unique_lines(
     if batch_size < 1:
         raise ValueError("batch_size 必须 >= 1")
 
-    protector = GlossaryProtector(glossary)
+    protector = GlossaryProtector(glossary, literal_rules)
     protected_lines: list[str] = []
     mappings: list[dict[str, str]] = []
     for line in lines:
@@ -545,7 +759,7 @@ def translate_unique_lines(
     for index in fallback_indices:
         plan: list[tuple[str, str]] = []
         for kind, segment in protector.segment(lines[index]):
-            if kind == "term":
+            if kind in ("term", "fixed"):
                 plan.append(("term", segment))
             elif CHINESE_RE.search(segment):
                 core = segment.strip()
@@ -705,6 +919,7 @@ def process_workbook(
     *,
     engine: TranslationEngine | None = None,
     glossary: Mapping[str, str] | None = None,
+    literal_protection: bool = False,
     batch_size: int = DEFAULT_BATCH_SIZE,
     progress_callback: ProgressCallback | None = None,
     on_scanned: ScannedCallback | None = None,
@@ -756,6 +971,7 @@ def process_workbook(
             unique_lines,
             active_engine,
             glossary=glossary,
+            literal_rules=DEFAULT_LITERAL_RULES if literal_protection else None,
             batch_size=batch_size,
             progress_callback=progress_callback,
         )
@@ -950,7 +1166,72 @@ def _build_parser() -> argparse.ArgumentParser:
         default=0,
         help="并发翻译实例数（默认按核心数自动设置）",
     )
+    parser.add_argument(
+        "--no-default-glossary",
+        action="store_true",
+        help="不使用内置默认业务术语表",
+    )
+    parser.add_argument(
+        "--no-literal-protection",
+        action="store_true",
+        help="不保护电话/金额/日期/编号等字面量",
+    )
+    parser.add_argument(
+        "--suggest-glossary",
+        action="store_true",
+        help="只分析输入文件，生成术语候选 JSON，不做翻译",
+    )
+    parser.add_argument(
+        "--suggest-output",
+        type=Path,
+        default=None,
+        help="术语候选输出路径（默认: 程序目录/glossary.suggestions.json）",
+    )
+    parser.add_argument(
+        "--suggest-min-count",
+        type=int,
+        default=3,
+        help="术语候选最少出现次数（默认 3）",
+    )
+    parser.add_argument(
+        "--suggest-top",
+        type=int,
+        default=50,
+        help="最多输出多少条术语候选（默认 50）",
+    )
     return parser
+
+
+def _run_suggestion(raw_files: Sequence[str], args: argparse.Namespace) -> int:
+    valid_files, invalid = validate_input_files(raw_files)
+    for name, reason in invalid:
+        print(f"[跳过] {name}: {reason}")
+    if not valid_files:
+        print("没有可分析的 .xlsx 文件。")
+        return 1
+
+    include_defaults = not args.no_default_glossary
+    try:
+        existing = load_effective_glossary(args.glossary, include_defaults=include_defaults)
+    except GlossaryError as exc:
+        print(f"[警告] 术语表无效，已忽略: {exc}")
+        existing = dict(DEFAULT_GLOSSARY) if include_defaults else {}
+
+    suggestions = suggest_glossary_terms(
+        valid_files,
+        min_count=args.suggest_min_count,
+        top=args.suggest_top,
+        existing=existing,
+    )
+    output = args.suggest_output or (get_app_dir() / "glossary.suggestions.json")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(
+        json.dumps(suggestions, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    print(f"已生成术语候选: {output}（{len(suggestions)} 条）")
+    print("请用英文填写 value；不需要的条目请整行删除。")
+    print("改名为 glossary.json 并放到 ExcelTranslator.exe 同目录，即可覆盖默认术语。")
+    return 0
 
 
 def _process_cli_files(raw_files: Sequence[str], args: argparse.Namespace) -> int:
@@ -962,13 +1243,17 @@ def _process_cli_files(raw_files: Sequence[str], args: argparse.Namespace) -> in
         return 1
 
     glossary_path = args.glossary if args.glossary is not None else default_glossary_path()
+    include_defaults = not args.no_default_glossary
     try:
-        glossary = load_glossary(glossary_path)
+        glossary = load_effective_glossary(
+            glossary_path, include_defaults=include_defaults
+        )
     except GlossaryError as exc:
         print(f"[警告] 术语表无效，已忽略: {exc}")
-        glossary = {}
+        glossary = dict(DEFAULT_GLOSSARY) if include_defaults else {}
     if glossary:
-        print(f"已加载术语表: {glossary_path}（{len(glossary)} 条）")
+        label = "含内置默认术语" if include_defaults else "用户术语"
+        print(f"已加载{label}: {glossary_path}（{len(glossary)} 条）")
 
     model_dir = args.model_dir if args.model_dir is not None else default_model_dir()
     print(f"正在加载翻译模型: {model_dir}")
@@ -1006,6 +1291,7 @@ def _process_cli_files(raw_files: Sequence[str], args: argparse.Namespace) -> in
                 path,
                 engine=engine,
                 glossary=glossary,
+                literal_protection=not args.no_literal_protection,
                 batch_size=args.batch_size,
                 progress_callback=progress.update,
                 on_scanned=on_scanned,
@@ -1049,6 +1335,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("--beam-size 必须 >= 1")
     if args.intra_threads < 0 or args.inter_threads < 0:
         parser.error("--intra-threads / --inter-threads 不能为负数")
+    if args.suggest_min_count < 1 or args.suggest_top < 1:
+        parser.error("--suggest-min-count / --suggest-top 必须 >= 1")
 
     if args.files:
         raw_files = list(args.files)
@@ -1069,7 +1357,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     exit_code = 1
     try:
-        exit_code = _process_cli_files(raw_files, args)
+        if args.suggest_glossary:
+            exit_code = _run_suggestion(raw_files, args)
+        else:
+            exit_code = _process_cli_files(raw_files, args)
     except KeyboardInterrupt:
         print("\n已取消。")
         exit_code = 130

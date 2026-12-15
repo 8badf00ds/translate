@@ -504,6 +504,8 @@ class TranslatorUnitTests(unittest.TestCase):
                 code = translator.main(
                     [
                         "--no-pause",
+                        "--no-default-glossary",
+                        "--no-literal-protection",
                         "--glossary",
                         str(glossary_file),
                         "--batch-size",
@@ -519,6 +521,93 @@ class TranslatorUnitTests(unittest.TestCase):
         self.assertIn("cli_demo_EN.xlsx", output)
         self.assertIn("处理完成: 成功 1 个，失败 0 个", output)
         self.assertTrue((self.temp_dir / "cli_demo_EN.xlsx").is_file())
+
+    def test_literal_protection_restores_phone_date_and_currency(self) -> None:
+        class EchoEngine:
+            def __init__(self) -> None:
+                self.calls: list[str] = []
+
+            def translate_batch(self, texts):
+                batch = list(texts)
+                self.calls.extend(batch)
+                return ["EN " + text for text in batch]
+
+        line = "请在 2026年12月31日 前支付 1,234.50 元，电话 138-0000-0000。"
+        engine = EchoEngine()
+        results = translator.translate_unique_lines(
+            [line], engine, literal_rules=translator.DEFAULT_LITERAL_RULES
+        )
+        output = results[0]
+        self.assertIn("2026-12-31", output)
+        self.assertIn("CNY 1,234.50", output)
+        self.assertIn("138-0000-0000", output)
+        self.assertNotIn("2026年12月31日", engine.calls[0])
+        self.assertNotIn("1,234.50 元", engine.calls[0])
+        self.assertNotIn("138-0000-0000", engine.calls[0])
+        self.assertIn("XQZ0QX", engine.calls[0])
+
+    def test_load_effective_glossary_merges_defaults_and_user(self) -> None:
+        user_file = self.temp_dir / "glossary.json"
+        user_file.write_text('{"负责人":"Manager","自定义":"Custom"}', encoding="utf-8")
+
+        merged = translator.load_effective_glossary(
+            user_file, defaults_path=self.temp_dir / "missing-defaults.json"
+        )
+        self.assertEqual(merged["负责人"], "Manager")
+        self.assertEqual(merged["产品名称"], "Product Name")
+        self.assertEqual(merged["自定义"], "Custom")
+
+        user_only = translator.load_effective_glossary(user_file, include_defaults=False)
+        self.assertEqual(user_only, {"负责人": "Manager", "自定义": "Custom"})
+
+    def _build_suggestion_workbook(self, path: Path) -> None:
+        wb = Workbook()
+        ws = wb.active
+        texts = ["产品名称"] * 5 + ["客户名称"] * 4 + ["这是一个句子"]
+        for row, text in enumerate(texts, 1):
+            ws.cell(row=row, column=1, value=text)
+        wb.save(path)
+        wb.close()
+
+    def test_suggest_glossary_terms_from_workbook(self) -> None:
+        source = self.temp_dir / "suggest.xlsx"
+        self._build_suggestion_workbook(source)
+
+        suggestions = translator.suggest_glossary_terms([source], min_count=3, top=20)
+        self.assertIn("产品名称", suggestions)
+        self.assertIn("客户名称", suggestions)
+        self.assertTrue(all(value == "" for value in suggestions.values()))
+
+        filtered = translator.suggest_glossary_terms(
+            [source], min_count=3, top=20, existing={"产品名称": "Product Name"}
+        )
+        self.assertNotIn("产品名称", filtered)
+
+    def test_cli_suggest_glossary(self) -> None:
+        source = self.temp_dir / "suggest.xlsx"
+        self._build_suggestion_workbook(source)
+        output = self.temp_dir / "suggestions.json"
+
+        buffer = io.StringIO()
+        with redirect_stdout(buffer):
+            code = translator.main(
+                [
+                    "--no-pause",
+                    "--suggest-glossary",
+                    "--no-default-glossary",
+                    "--suggest-min-count",
+                    "2",
+                    "--suggest-output",
+                    str(output),
+                    "--glossary",
+                    str(self.temp_dir / "missing.json"),
+                    str(source),
+                ]
+            )
+        self.assertEqual(code, 0)
+        suggestions = json.loads(output.read_text(encoding="utf-8"))
+        self.assertIn("产品名称", suggestions)
+        self.assertNotIn("正在加载翻译模型", buffer.getvalue())
 
 
 if __name__ == "__main__":

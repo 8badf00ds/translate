@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import json
 import os
 import platform
 import shutil
@@ -21,8 +22,11 @@ ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 from prepare_model import DEFAULT_OUTPUT_DIR as DEFAULT_MODEL_DIR, ensure_model, is_model_ready
+from src.translator import DEFAULT_GLOSSARY
 
 APP_NAME = "ExcelTranslator"
 RUNTIME_PACKAGES = ("ctranslate2", "sentencepiece", "openpyxl", "PyInstaller")
@@ -199,6 +203,10 @@ def _copy_assets(app_dir: Path, model_dir: Path) -> None:
     glossary_source = local_glossary if local_glossary.is_file() else example_glossary
     shutil.copy2(glossary_source, app_dir / "glossary.json")
     shutil.copy2(example_glossary, app_dir / "glossary.example.json")
+    (app_dir / "glossary.default.json").write_text(
+        json.dumps(DEFAULT_GLOSSARY, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
 
     for name in ("使用说明.txt", "THIRD_PARTY_NOTICES.txt"):
         source = ROOT / name

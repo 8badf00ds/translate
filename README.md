@@ -13,6 +13,9 @@
 - 中英混杂：整行送入模型，不把中文单独抠出来翻译。
 - 全局去重 + 批处理：跨工作表按行去重，默认 `batch_size=32`；线程数按 CPU 核心数自动设置。
 - 可选术语表：读取程序目录下的 `glossary.json`，用占位符保护术语；如果模型把占位符弄丢或重复，会自动降级为“固定英文 + 分段翻译拼接”，保证术语生效。
+- 默认业务术语：内置一批常见表格术语（产品名称、负责人、状态、合同金额等），用户 `glossary.json` 可覆盖同名条目；绿色包内附 `glossary.default.json` 可查看内置条目。
+- 字面量保护：自动保护并原样还原电话、日期、金额（`元` → `CNY`）、邮箱、URL、订单号、版本号、长数字等，避免 NMT 改坏数字和编号。
+- 术语候选建议：`ExcelTranslator.exe --suggest-glossary 文件.xlsx` 会扫描高频中文短语并生成 `glossary.suggestions.json`，人工填英文后即可作为术语表使用。
 - 进度显示：控制台实时显示文件名、待翻译单元格数、去重后条目数、ASCII 进度条；结束或出错都会暂停等待按回车（CI 可用 `--no-pause`）。
 - 样式保留：使用 `openpyxl` 默认模式加载并原地改写 `cell.value`，保留字体、填充、边框、对齐、列宽、行高、合并单元格、公式和工作表结构。
 
@@ -53,7 +56,8 @@ ExcelTranslator/
 ├─ ExcelTranslator.exe
 ├─ _internal/                  # Python 运行时与依赖库
 ├─ models/zh-en/               # model.bin / config.json / source.spm / target.spm 等
-├─ glossary.json               # 可选术语表
+├─ glossary.json               # 用户术语表（覆盖默认术语）
+├─ glossary.default.json       # 内置默认业务术语
 ├─ glossary.example.json       # 术语表示例
 ├─ 使用说明.txt
 └─ THIRD_PARTY_NOTICES.txt
@@ -74,10 +78,13 @@ ExcelTranslator/
 }
 ```
 
-- 文件位于 exe 同目录；不存在时自动跳过。
+- 实际生效的术语 = 内置默认术语（`glossary.default.json`）+ 用户 `glossary.json`；用户文件里的同名条目覆盖默认值。
+- 文件位于 exe 同目录；用户 `glossary.json` 不存在时使用内置默认术语表。
 - 匹配时按词长从长到短优先（`发票抬头` 优先于 `发票`）。
 - 占位符使用 `XQZ0QX` 这类纯 ASCII token；模型若丢失/重复占位符，会自动走分段翻译降级路径，术语仍保持固定英文。
-- JSON 写错时，命令行会打印警告并忽略术语表继续运行。
+- JSON 写错时，命令行会打印警告并忽略用户术语表，继续使用默认术语表。
+- 生成候选：`ExcelTranslator.exe --suggest-glossary 文件.xlsx`；输出 `glossary.suggestions.json`，把 value 填成英文、改名为 `glossary.json` 放到 exe 同目录即可。
+- 高级开关：`--no-default-glossary` 只用用户术语表，`--no-literal-protection` 关闭字面量保护。
 
 ## 在 GitHub Actions 上出 Windows 包（推荐）
 

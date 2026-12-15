@@ -143,6 +143,37 @@ class RealModelTests(unittest.TestCase):
         self.assertIn("Galaxy Compute", results[0])
         self.assertIn("Invoice Title", results[1])
 
+    def test_real_model_literal_protection_and_default_terms(self) -> None:
+        glossary = dict(translator.DEFAULT_GLOSSARY)
+        glossary.update({"张三": "Zhang San", "李四": "Li Si"})
+        lines = [
+            "备注：请联系张三，电话：138-0000-0000，合同金额 1,234.50 元。",
+            "请在 2026年12月31日 前完成交付。",
+            "负责人：李四；状态：进行中。",
+        ]
+        results = translator.translate_unique_lines(
+            lines,
+            self.engine,
+            glossary=glossary,
+            literal_rules=translator.DEFAULT_LITERAL_RULES,
+            batch_size=8,
+        )
+        self.assertEqual(len(results), 3)
+        for result in results:
+            self.assertTrue(result.strip())
+            self.assertIsNone(HAS_CHINESE(result), msg=result)
+
+        self.assertIn("138-0000-0000", results[0])
+        self.assertIn("CNY 1,234.50", results[0])
+        self.assertIn("Zhang San", results[0])
+        self.assertIn("Remarks", results[0])
+        self.assertIn("Contract Amount", results[0])
+        self.assertIn("2026-12-31", results[1])
+        self.assertIn("Owner", results[2])
+        self.assertIn("Li Si", results[2])
+        self.assertIn("Status", results[2])
+        self.assertIn("In Progress", results[2])
+
     def test_real_model_handles_overlong_single_line(self) -> None:
         long_line = "本季度销售额同比增长百分之二十五，主要来自华东大区。" * 30
         results = self.engine.translate_batch([long_line])
