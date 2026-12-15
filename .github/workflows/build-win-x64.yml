@@ -68,6 +68,38 @@ jobs:
           Get-Item "dist\ExcelTranslator-win-x64.zip" | Format-List Name, Length
           Get-ChildItem "dist\ExcelTranslator" | Select-Object Name, Length
 
+      - name: Verify packaged exe as standard user
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $user = 'XLTransStd'
+          $password = 'P@ssw0rd!2026X'
+          $secure = ConvertTo-SecureString $password -AsPlainText -Force
+          $cred = New-Object System.Management.Automation.PSCredential(".\$user", $secure)
+          if (net user $user 2>$null) { net user $user /delete | Out-Null }
+          net user $user $password /add /expires:never /passwordchg:no | Out-Null
+
+          $root = Join-Path $env:PUBLIC 'XLTranslatorStdTest'
+          if (Test-Path $root) { Remove-Item -Recurse -Force $root }
+          New-Item -ItemType Directory -Path $root | Out-Null
+          Copy-Item -Recurse -Force "dist\ExcelTranslator" (Join-Path $root 'ExcelTranslator')
+          Copy-Item -Force "smoke.xlsx" (Join-Path $root 'smoke.xlsx')
+          icacls $root /grant "${user}:(OI)(CI)F" /T | Out-Null
+
+          $exe = Join-Path $root 'ExcelTranslator\ExcelTranslator.exe'
+          $work = Join-Path $root 'ExcelTranslator'
+          $p1 = Start-Process -FilePath $exe -ArgumentList @('--no-pause','--diagnose') -WorkingDirectory $work -Credential $cred -Wait -PassThru -RedirectStandardOutput (Join-Path $root 'diag.out') -RedirectStandardError (Join-Path $root 'diag.err')
+          Write-Host "STD_USER_DIAG_EXIT=$($p1.ExitCode)"
+          Get-Content (Join-Path $root 'diag.out')
+          Get-Content (Join-Path $root 'diag.err')
+
+          $p2 = Start-Process -FilePath $exe -ArgumentList @('--no-pause','smoke.xlsx') -WorkingDirectory $root -Credential $cred -Wait -PassThru -RedirectStandardOutput (Join-Path $root 'run.out') -RedirectStandardError (Join-Path $root 'run.err')
+          Write-Host "STD_USER_RUN_EXIT=$($p2.ExitCode)"
+          Get-Content (Join-Path $root 'run.out')
+          Get-Content (Join-Path $root 'run.err')
+          if (Test-Path (Join-Path $root 'smoke_EN.xlsx')) { Write-Host 'STD_USER_OUTPUT=OK' } else { Write-Host 'STD_USER_OUTPUT=MISSING' }
+
       - name: Upload portable zip artifact
         uses: actions/upload-artifact@v4
         with:

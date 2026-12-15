@@ -16,6 +16,7 @@
 - 默认业务术语：内置一批常见表格术语（产品名称、负责人、状态、合同金额等），用户 `glossary.json` 可覆盖同名条目；绿色包内附 `glossary.default.json` 可查看内置条目。
 - 字面量保护：自动保护并原样还原电话、日期、金额（`元` → `CNY`）、邮箱、URL、订单号、版本号、长数字等，避免 NMT 改坏数字和编号。
 - 术语候选建议：`ExcelTranslator.exe --suggest-glossary 文件.xlsx` 会扫描高频中文短语并生成 `glossary.suggestions.json`，人工填英文后即可作为术语表使用。
+- 诊断模式：`ExcelTranslator.exe --diagnose` 只检查环境、路径可访问性、模型文件、写入测试和翻译引擎，输出可发给 IT 排查权限/策略问题。
 - 进度显示：控制台实时显示文件名、待翻译单元格数、去重后条目数、ASCII 进度条；结束或出错都会暂停等待按回车（CI 可用 `--no-pause`）。
 - 样式保留：使用 `openpyxl` 默认模式加载并原地改写 `cell.value`，保留字体、填充、边框、对齐、列宽、行高、合并单元格、公式和工作表结构。
 
