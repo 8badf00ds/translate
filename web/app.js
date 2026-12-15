@@ -1,7 +1,4 @@
 /* ExcelTranslator Web - offline browser translation POC */
-import * as transformersModule from "./vendor/transformers.web.min.js";
-window.transformers = transformersModule;
-
 (() => {
   "use strict";
 
@@ -171,6 +168,9 @@ window.transformers = transformersModule;
   }
   async function initTranslator() {
     if (translator) return translator;
+    if (!window.transformers) {
+      window.transformers = await import("./vendor/transformers.web.min.js");
+    }
     if (!window.transformers) throw new Error("transformers.js 未加载");
     const env = window.transformers.env;
     env.allowLocalModels = true;
@@ -295,15 +295,19 @@ window.transformers = transformersModule;
 
   const drop = $("drop");
   const fileInput = $("file");
-  drop.addEventListener("click", () => fileInput.click());
   drop.addEventListener("dragover", (event) => { event.preventDefault(); drop.classList.add("hover"); });
   drop.addEventListener("dragleave", () => drop.classList.remove("hover"));
   drop.addEventListener("drop", (event) => {
     event.preventDefault();
     drop.classList.remove("hover");
-    handleFiles(event.dataTransfer.files);
+    if (event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files.length) {
+      handleFiles(event.dataTransfer.files);
+    }
   });
-  fileInput.addEventListener("change", () => handleFiles(fileInput.files));
+  fileInput.addEventListener("change", () => {
+    if (fileInput.files && fileInput.files.length) handleFiles(fileInput.files);
+    fileInput.value = "";
+  });
   initBtn.addEventListener("click", async () => {
     initBtn.disabled = true;
     try {

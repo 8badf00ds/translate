@@ -3,8 +3,6 @@ param()
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path $PSScriptRoot).Path
 $rootPrefix = $root.TrimEnd('\') + '\'
-$port = 8765
-$url = "http://127.0.0.1:$port/index.html"
 
 function Get-ContentType($extension) {
     switch ($extension) {
@@ -35,8 +33,25 @@ function Send-Response($stream, [int]$status, [string]$reason, [string]$contentT
     $stream.Flush()
 }
 
-$listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, $port)
-$listener.Start()
+$listener = $null
+$port = 0
+foreach ($candidate in 8765..8775) {
+    try {
+        $probe = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, $candidate)
+        $probe.Start()
+        $listener = $probe
+        $port = $candidate
+        break
+    } catch {
+        if ($null -ne $probe) { try { $probe.Stop() } catch { } }
+    }
+}
+if ($null -eq $listener) {
+    Write-Host "[ERROR] No free local port found in 8765-8775."
+    Write-Host "Close other ExcelTranslator Web windows and try again."
+    exit 1
+}
+$url = "http://127.0.0.1:$port/index.html"
 Write-Host "ExcelTranslator Web local server: http://127.0.0.1:$port/"
 Write-Host "Opening $url in your browser..."
 Write-Host "Close this window to stop the server."
