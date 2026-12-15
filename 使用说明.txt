@@ -102,4 +102,4 @@
 
 问：打开时提示“Windows 无法访问指定设备、路径或文件。你可能没有适当的权限访问该项目”，怎么办？
 答：请先确认：1) 已把 zip 完整解压到“自己的”用户目录（如 C:\Users\你的用户名\Desktop\ExcelTranslator），不要在压缩包里直接双击，也不要放在 Program Files、Windows 或网络盘；2) 右键 zip → 属性 → 勾选“解除锁定”后再解压；3) 公司电脑如果由 IT 管控，可能是应用白名单/AppLocker/杀毒软件拦截，需要 IT 把 ExcelTranslator.exe 或整个文件夹加入信任区。
-   请先运行诊断：在工具目录打开 cmd，执行 ExcelTranslator.exe --diagnose，把窗口内容截图发给 IT。诊断会显示程序目录、当前用户、模型文件是否可读、能否写入临时目录、翻译引擎能否加载。如果诊断能跑完但正常启动仍被拦，说明是 Windows/IT 在 exe 启动前拦截，不是模型或代码问题。
+   请先运行诊断：直接双击工具目录里的 diagnose.bat（推荐，会自动保存 diagnose_console.txt 和 diagnose.log），或在工具目录打开 cmd 执行 ExcelTranslator.exe --diagnose。把窗口内容或 diagnose.log 发给 IT。诊断会显示程序目录、当前用户、模型文件是否可读、能否写入临时目录、翻译引擎能否加载。如果诊断能跑完但正常启动仍被拦，说明是 Windows/IT 在 exe 启动前拦截，不是模型或代码问题。

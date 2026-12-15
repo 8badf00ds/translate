@@ -1209,92 +1209,127 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def _run_diagnostics(args: argparse.Namespace) -> int:
-    """Print a self-contained report for permission / IT-policy troubleshooting."""
+    """Print and save a self-contained report for permission / IT-policy troubleshooting."""
     app_dir = get_app_dir()
     model_dir = args.model_dir if args.model_dir is not None else default_model_dir()
-    print("诊断模式（只检查环境，不翻译文件）")
-    print(f"  程序路径: {sys.executable}")
-    print(f"  程序目录: {app_dir}")
-    print(f"  当前目录: {Path.cwd()}")
-    print(
-        "  当前用户(环境变量): "
-        + str(os.environ.get("USERNAME") or os.environ.get("USER") or "<未知>")
-    )
-    if os.name == "nt":
-        try:
-            whoami = subprocess.check_output(
-                ["whoami"], text=True, errors="replace", timeout=10
-            ).strip()
-            print(f"  当前用户(whoami): {whoami}")
-            groups = subprocess.check_output(
-                ["whoami", "/groups"], text=True, errors="replace", timeout=10
-            )
-            print(f"  管理员组(S-1-5-32-544): {'YES' if 'S-1-5-32-544' in groups else 'NO'}")
-        except Exception as exc:
-            print(f"  用户身份检测: 无法判断 - {exc}")
-    print(f"  临时目录: {tempfile.gettempdir()}")
-    print(f"  冻结运行: {bool(getattr(sys, 'frozen', False))}")
-    print(f"  Python: {sys.version.split()[0]}")
+    lines: list[str] = []
 
-    for directory in (app_dir, app_dir / "models", app_dir / "models" / "zh-en"):
-        try:
-            readable = directory.is_dir()
-        except OSError as exc:
-            readable = f"错误: {exc}"
-        print(f"  目录可访问: {directory} -> {readable}")
+    def emit(message: str = "") -> None:
+        print(message)
+        lines.append(message)
 
-    for name in REQUIRED_MODEL_FILES:
-        path = Path(model_dir) / name
-        try:
-            size = path.stat().st_size if path.is_file() else -1
-        except OSError as exc:
-            size = f"错误: {exc}"
-        print(f"  模型文件: {name} -> {size}")
-
-    for name in ("glossary.json", "glossary.default.json"):
-        path = app_dir / name
-        try:
-            state = "存在" if path.is_file() else "不存在（可忽略）"
-        except OSError as exc:
-            state = f"错误: {exc}"
-        print(f"  术语文件: {name} -> {state}")
-
-    for label, directory in (("程序目录", app_dir), ("临时目录", Path(tempfile.gettempdir()))):
-        try:
-            handle, temp_name = tempfile.mkstemp(
-                prefix="exceltranslator_diag_", suffix=".txt", dir=str(directory)
-            )
-            os.write(handle, b"ok")
-            os.close(handle)
-            Path(temp_name).unlink(missing_ok=True)
-            print(f"  写入测试 {label}: OK")
-        except Exception as exc:
-            print(f"  写入测试 {label}: 失败 - {exc}")
-
-    if os.name == "nt":
-        try:
-            marked = os.path.exists(str(Path(sys.executable)) + ":Zone.Identifier")
-            print(
-                "  网络下载标记: "
-                + ("存在（右键 zip → 属性 → 解除锁定）" if marked else "无")
-            )
-        except Exception as exc:
-            print(f"  网络下载标记: 无法判断 - {exc}")
-
+    exit_code = 0
     try:
-        engine = CTranslate2Engine(model_dir)
-        sample = engine.translate_batch(["测试"])[0]
-        print(
-            f"  翻译引擎: 加载成功（intra={engine.intra_threads}, inter={engine.inter_threads}）"
+        emit("诊断模式（只检查环境，不翻译文件）")
+        emit(f"  程序路径: {sys.executable}")
+        emit(f"  程序目录: {app_dir}")
+        emit(f"  当前目录: {Path.cwd()}")
+        emit(
+            "  当前用户(环境变量): "
+            + str(os.environ.get("USERNAME") or os.environ.get("USER") or "<未知>")
         )
-        print(f"  翻译冒烟: {sample!r}")
-    except Exception as exc:
-        print(f"  翻译引擎: 失败 - {exc}")
-        return 1
+        if os.name == "nt":
+            try:
+                whoami = subprocess.check_output(
+                    ["whoami"], text=True, errors="replace", timeout=10
+                ).strip()
+                emit(f"  当前用户(whoami): {whoami}")
+                groups = subprocess.check_output(
+                    ["whoami", "/groups"], text=True, errors="replace", timeout=10
+                )
+                emit(
+                    "  管理员组(S-1-5-32-544): "
+                    + ("YES" if "S-1-5-32-544" in groups else "NO")
+                )
+            except Exception as exc:
+                emit(f"  用户身份检测: 无法判断 - {exc}")
+        emit(f"  临时目录: {tempfile.gettempdir()}")
+        emit(f"  冻结运行: {bool(getattr(sys, 'frozen', False))}")
+        emit(f"  Python: {sys.version.split()[0]}")
 
-    print("诊断完成。若仍无法启动，问题发生在 Windows 启动 exe 之前（权限/IT 策略/杀软）。")
-    print("请把本页发给 IT，并说明该程序不需要管理员权限、不会写系统目录。")
-    return 0
+        for directory in (app_dir, app_dir / "models", app_dir / "models" / "zh-en"):
+            try:
+                readable = directory.is_dir()
+            except OSError as exc:
+                readable = f"错误: {exc}"
+            emit(f"  目录可访问: {directory} -> {readable}")
+
+        for name in REQUIRED_MODEL_FILES:
+            path = Path(model_dir) / name
+            try:
+                size = path.stat().st_size if path.is_file() else -1
+            except OSError as exc:
+                size = f"错误: {exc}"
+            emit(f"  模型文件: {name} -> {size}")
+
+        for name in ("glossary.json", "glossary.default.json"):
+            path = app_dir / name
+            try:
+                state = "存在" if path.is_file() else "不存在（可忽略）"
+            except OSError as exc:
+                state = f"错误: {exc}"
+            emit(f"  术语文件: {name} -> {state}")
+
+        for label, directory in (
+            ("程序目录", app_dir),
+            ("临时目录", Path(tempfile.gettempdir())),
+        ):
+            try:
+                handle, temp_name = tempfile.mkstemp(
+                    prefix="exceltranslator_diag_", suffix=".txt", dir=str(directory)
+                )
+                os.write(handle, b"ok")
+                os.close(handle)
+                Path(temp_name).unlink(missing_ok=True)
+                emit(f"  写入测试 {label}: OK")
+            except Exception as exc:
+                emit(f"  写入测试 {label}: 失败 - {exc}")
+
+        if os.name == "nt":
+            try:
+                marked = os.path.exists(str(Path(sys.executable)) + ":Zone.Identifier")
+                emit(
+                    "  网络下载标记: "
+                    + ("存在（右键 zip → 属性 → 解除锁定）" if marked else "无")
+                )
+            except Exception as exc:
+                emit(f"  网络下载标记: 无法判断 - {exc}")
+
+        try:
+            engine = CTranslate2Engine(model_dir)
+            sample = engine.translate_batch(["测试"])[0]
+            emit(
+                f"  翻译引擎: 加载成功（intra={engine.intra_threads}, "
+                f"inter={engine.inter_threads}）"
+            )
+            emit(f"  翻译冒烟: {sample!r}")
+        except Exception as exc:
+            emit(f"  翻译引擎: 失败 - {exc}")
+            exit_code = 1
+
+        if exit_code == 0:
+            emit("诊断完成。若仍无法启动，问题发生在 Windows 启动 exe 之前（权限/IT 策略/杀软）。")
+            emit("请把本页或 diagnose.log 发给 IT，并说明该程序不需要管理员权限、不会写系统目录。")
+        else:
+            emit("诊断未通过：请查看上面的失败项，并把本页或 diagnose.log 发给 IT。")
+    finally:
+        log_text = "\n".join(lines) + "\n"
+        written: Path | None = None
+        for target in (
+            app_dir / "diagnose.log",
+            Path(tempfile.gettempdir()) / "exceltranslator_diagnose.log",
+        ):
+            try:
+                target.write_text(log_text, encoding="utf-8-sig")
+                written = target
+                break
+            except Exception:
+                continue
+        if written is not None:
+            print(f"诊断日志已写入: {written}")
+        else:
+            print("诊断日志写入失败（程序目录和临时目录都不可写）。")
+    return exit_code
 
 
 def _run_suggestion(raw_files: Sequence[str], args: argparse.Namespace) -> int:
