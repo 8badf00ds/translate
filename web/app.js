@@ -219,7 +219,10 @@
     env.localModelPath = "./models/";
     if (env.backends && env.backends.onnx && env.backends.onnx.wasm) {
       env.backends.onnx.wasm.wasmPaths = new URL("./vendor/", window.location.href).href;
-      env.backends.onnx.wasm.numThreads = 1;
+      const cores = (typeof navigator !== "undefined" && navigator.hardwareConcurrency) || 1;
+      const isolated = typeof self !== "undefined" && self.crossOriginIsolated;
+      env.backends.onnx.wasm.numThreads = isolated ? Math.max(1, Math.min(4, cores)) : 1;
+      log(`WASM 推理线程: ${env.backends.onnx.wasm.numThreads}${isolated ? "" : "（未启用跨源隔离，回退单线程）"}`);
     }
     status("正在加载离线翻译模型，请稍候...");
     const lastProgress = new Map();
@@ -241,34 +244,140 @@
     log("翻译模型加载完成");
     return translator;
   }
-  async function translateText(engine, text) {
+  const MAX_SOURCE_TOKENS = 480;
+  const PRIMARY_BREAK_RE = /[^。！？!?；;]+[。！？!?；;]*|[。！？!?；;]+/g;
+  const SECONDARY_BREAK_RE = /[^，,、：:]+[，,、：:]*|[，,、：:]+/g;
+  function countTokens(engine, text) {
+    const tokenizer = engine && engine.tokenizer;
+    if (!tokenizer || typeof tokenizer.encode !== "function") return null;
+    try {
+      const ids = tokenizer.encode(normalizeForModel(text));
+      return ids && typeof ids.length === "number" ? ids.length : null;
+    } catch (_) {
+      return null;
+    }
+  }
+  function fitsSourceLimit(engine, text, maxTokens) {
+    const count = countTokens(engine, text);
+    if (count === null) return text.length <= 800;
+    return count <= maxTokens;
+  }
+  function isAsciiWordChar(ch) {
+    return !!ch && /[A-Za-z0-9_]/.test(ch);
+  }
+  function hardSplitByTokens(engine, text, maxTokens) {
+    const pieces = [];
+    const length = text.length;
+    let start = 0;
+    while (start < length) {
+      let low = start + 1;
+      let high = length;
+      let best = start + 1;
+      while (low <= high) {
+        const middle = Math.floor((low + high) / 2);
+        if (fitsSourceLimit(engine, text.slice(start, middle), maxTokens)) {
+          best = middle;
+          low = middle + 1;
+        } else {
+          high = middle - 1;
+        }
+      }
+      if (best < length && isAsciiWordChar(text[best - 1]) && isAsciiWordChar(text[best])) {
+        let back = best;
+        while (back > start && isAsciiWordChar(text[back - 1])) back -= 1;
+        if (back > start) best = back;
+      }
+      pieces.push(text.slice(start, best));
+      start = best;
+    }
+    return pieces;
+  }
+  function splitLongText(engine, text, maxTokens = MAX_SOURCE_TOKENS) {
+    if (!text || fitsSourceLimit(engine, text, maxTokens)) return [text];
+    const pieces = [];
+    const sentences = text.match(PRIMARY_BREAK_RE) || [];
+    for (const sentence of sentences) {
+      if (!sentence) continue;
+      if (fitsSourceLimit(engine, sentence, maxTokens)) {
+        pieces.push(sentence);
+        continue;
+      }
+      const clauses = sentence.match(SECONDARY_BREAK_RE) || [];
+      for (const clause of clauses) {
+        if (!clause) continue;
+        if (fitsSourceLimit(engine, clause, maxTokens)) pieces.push(clause);
+        else pieces.push(...hardSplitByTokens(engine, clause, maxTokens));
+      }
+    }
+    if (!pieces.length) pieces.push(...hardSplitByTokens(engine, text, maxTokens));
+    const chunks = [];
+    let current = "";
+    for (const piece of pieces) {
+      const candidate = current + piece;
+      if (current && !fitsSourceLimit(engine, candidate, maxTokens)) {
+        chunks.push(current);
+        current = piece;
+      } else {
+        current = candidate;
+      }
+    }
+    if (current) chunks.push(current);
+    return chunks.length ? chunks : [text];
+  }
+  async function translateChunk(engine, text) {
     const output = await engine(normalizeForModel(text), {
-      max_new_tokens: 256,
+      max_new_tokens: 512,
     });
     const item = Array.isArray(output) ? output[0] : output;
     return item && item.translation_text ? item.translation_text : "";
   }
+  async function translateText(engine, text) {
+    const chunks = splitLongText(engine, text);
+    if (chunks.length <= 1) return translateChunk(engine, text);
+    log(`长文本拆分为 ${chunks.length} 段翻译（${text.length} 字符）`);
+    const parts = [];
+    for (const chunk of chunks) {
+      const translated = await translateChunk(engine, chunk);
+      if (translated && translated.trim()) parts.push(translated.trim());
+    }
+    return parts.join(" ").trim();
+  }
   async function translateLines(lines) {
-    const engine = await initTranslator();
+    let engine = null;
+    const getEngine = async () => {
+      if (!engine) engine = await initTranslator();
+      return engine;
+    };
     const unique = [];
     const seen = new Set();
+    const direct = new Map();
     const mappingByLine = [];
     for (const line of lines) {
       const protectedLine = protect(line);
       mappingByLine.push(protectedLine.mapping);
+      // Fully covered by glossary terms / literal rules: no Chinese left after protection,
+      // so restoring the placeholders directly is exact and avoids a model call.
+      if (!CHINESE_RE.test(protectedLine.text)) {
+        if (!direct.has(protectedLine.text)) direct.set(protectedLine.text, protectedLine.text);
+        continue;
+      }
       if (!seen.has(protectedLine.text)) {
         seen.add(protectedLine.text);
         unique.push(protectedLine.text);
       }
     }
+    if (direct.size) log(`已直接还原 ${direct.size} 条纯术语/字面量文本`);
     const translated = [];
-    // This ONNX Marian export mis-generates when a padded batch has mixed lengths;
-    // translate one line at a time for correctness (WASM CPU is the bottleneck anyway).
-    for (let index = 0; index < unique.length; index++) {
-      translated.push(await translateText(engine, unique[index]));
-      progress(index + 1, unique.length);
+    if (unique.length) {
+      const activeEngine = await getEngine();
+      // This ONNX Marian export mis-generates when a padded batch has mixed lengths;
+      // translate one line at a time for correctness (WASM CPU is the bottleneck anyway).
+      for (let index = 0; index < unique.length; index++) {
+        translated.push(await translateText(activeEngine, unique[index]));
+        progress(index + 1, unique.length);
+      }
     }
-    const map = new Map();
+    const map = new Map(direct);
     unique.forEach((protectedLine, index) => map.set(protectedLine, translated[index] || ""));
 
     // First pass: restore placeholders. If the model drops or mangles a placeholder,
@@ -283,7 +392,9 @@
       const raw = map.get(protectedLine) || "";
       const result = restore(raw, mappingByLine[i]);
       if (result.ok && result.text.trim()) {
-        restored[i] = result.text;
+        restored[i] = direct.has(protectedLine)
+          ? normalizeSpacing(translateCjkPunctuation(result.text))
+          : result.text;
         continue;
       }
       log(`占位符还原失败，改用分段翻译: ${lines[i].slice(0, 80)}`);
@@ -309,9 +420,10 @@
     }
     if (fallbackUnique.length) {
       status(`分段翻译 ${fallbackUnique.length} 条片段...`);
+      const activeEngine = await getEngine();
       const fallbackMap = new Map();
       for (let index = 0; index < fallbackUnique.length; index++) {
-        fallbackMap.set(fallbackUnique[index], await translateText(engine, fallbackUnique[index]));
+        fallbackMap.set(fallbackUnique[index], await translateText(activeEngine, fallbackUnique[index]));
       }
       for (const [i, plan] of fallbackPlans) {
         const pieces = plan.map((item) =>
