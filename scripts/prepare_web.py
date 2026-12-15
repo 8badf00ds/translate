@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import sys
@@ -124,6 +125,50 @@ def prepare_model(destination: Path) -> None:
     shutil.rmtree(destination.parent / "_hub_cache", ignore_errors=True)
 
 
+def patch_tokenizer(destination: Path) -> None:
+    """Align tokenizer.json with the original SentencePiece source.spm segmentation.
+
+    The upstream tokenizer.json uses the full 65k shared vocabulary as Unigram pieces,
+    which merges English words into target-only tokens that the source encoder was
+    never trained on (mixed zh/en lines then produce garbage). Restricting scores to
+    the 32k source.spm vocabulary and using Metaspace-only pre-tokenization restores
+    the same segmentation as the desktop CTranslate2 model.
+    """
+    import json
+
+    try:
+        import sentencepiece as spm
+    except ImportError as exc:  # pragma: no cover
+        raise RuntimeError("缺少 sentencepiece，请先 pip install sentencepiece") from exc
+
+    tokenizer_path = destination / "tokenizer.json"
+    vocab_path = destination / "vocab.json"
+    source_spm_path = destination / "source.spm"
+    data = json.loads(tokenizer_path.read_text(encoding="utf-8"))
+    vocab = json.loads(vocab_path.read_text(encoding="utf-8"))
+    sp = spm.SentencePieceProcessor(model_file=str(source_spm_path))
+    unk_id = sp.unk_id()
+    id_to_piece = {int(index): piece for piece, index in vocab.items()}
+    special = {"</s>", "<unk>", "<pad>"}
+    new_vocab: list[list[object]] = []
+    for index in range(len(id_to_piece)):
+        piece = id_to_piece[index]
+        if piece in special:
+            new_vocab.append([piece, 0.0])
+            continue
+        piece_id = sp.piece_to_id(piece)
+        if piece_id != unk_id:
+            new_vocab.append([piece, float(sp.get_score(piece_id))])
+        else:
+            # Target-only pieces must never be selected for source text.
+            new_vocab.append([piece, -100.0])
+    data["model"]["vocab"] = new_vocab
+    data["normalizer"] = None  # app.js applies NFKC before tokenization (nmt_nfkc equivalent)
+    data["pre_tokenizer"] = {"type": "Metaspace", "replacement": "▁", "add_prefix_space": True}
+    tokenizer_path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    print(f"[model] tokenizer aligned with source.spm ({len(new_vocab)} entries)")
+
+
 def prepare_vendor(destination: Path) -> None:
     destination.mkdir(parents=True, exist_ok=True)
     for relative, remote in VENDOR_FILES.items():
@@ -170,6 +215,15 @@ def verify(web_dir: Path) -> None:
     ]
     if wrong:
         raise RuntimeError("前端文件大小不匹配: " + ", ".join(wrong))
+    tokenizer_data = json.loads(
+        (web_dir / "models" / "opus-mt-zh-en" / "tokenizer.json").read_text(encoding="utf-8")
+    )
+    if (
+        len(tokenizer_data.get("model", {}).get("vocab", [])) != 65001
+        or (tokenizer_data.get("pre_tokenizer") or {}).get("type") != "Metaspace"
+        or tokenizer_data.get("normalizer") is not None
+    ):
+        raise RuntimeError("tokenizer.json 尚未按 source.spm 修正，请重新运行 prepare_web.py")
     total = sum(p.stat().st_size for p in web_dir.rglob("*") if p.is_file())
     print(f"[verify] web assets ready: {total / (1024 * 1024):.1f} MB")
 
@@ -198,6 +252,7 @@ def main(argv: list[str] | None = None) -> int:
     web_dir = args.web_dir.resolve()
     try:
         prepare_model(web_dir / "models" / "opus-mt-zh-en")
+        patch_tokenizer(web_dir / "models" / "opus-mt-zh-en")
         prepare_vendor(web_dir / "vendor")
         example_glossary = ROOT / "glossary.example.json"
         web_glossary = web_dir / "glossary.json"

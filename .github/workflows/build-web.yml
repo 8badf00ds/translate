@@ -30,7 +30,7 @@ jobs:
           cache-dependency-path: requirements-build.txt
 
       - name: Install download dependency
-        run: python -m pip install huggingface_hub==2.7.0
+        run: python -m pip install huggingface_hub==2.7.0 "sentencepiece>=0.2.0,<0.3"
 
       - name: Prepare ONNX model, vendor libs and zip
         run: python scripts/prepare_web.py

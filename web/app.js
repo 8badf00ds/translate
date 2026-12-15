@@ -63,6 +63,47 @@
       .replace(/\s+([,.;:!?%)\]])/g, "$1")
       .replace(/([(\[])\s+/g, "$1");
   }
+  function normalizeForModel(text) {
+    // The original Marian model was trained with SentencePiece nmt_nfkc normalization.
+    try { return text.normalize("NFKC"); } catch (_) { return text; }
+  }
+  const CJK_PUNCT_TRANS = {
+    "（": "(", "）": ")", "【": "[", "】": "]", "，": ",", "。": ".",
+    "；": ";", "：": ":", "！": "!", "？": "?", "、": ",",
+    "“": "\"", "”": "\"", "‘": "'", "’": "'",
+  };
+  function translateCjkPunctuation(text) {
+    return text.replace(/[（）【】，。；：！？、“”‘’]/g, (ch) => CJK_PUNCT_TRANS[ch] || ch);
+  }
+  function segmentLine(text) {
+    const matches = findMatches(text);
+    if (!matches.length) return [{ kind: "text", value: text }];
+    const parts = [];
+    let last = 0;
+    for (const match of matches) {
+      if (match.start > last) parts.push({ kind: "text", value: text.slice(last, match.start) });
+      parts.push({ kind: match.priority === 0 ? "term" : "fixed", value: match.fixed });
+      last = match.end;
+    }
+    if (last < text.length) parts.push({ kind: "text", value: text.slice(last) });
+    return parts;
+  }
+  function needsSpace(previous, following) {
+    if (!previous || !following) return false;
+    if (",.;:!?%)]}\"'".includes(following)) return false;
+    if ("([{\"'".includes(previous)) return false;
+    return true;
+  }
+  function joinFallbackPieces(pieces) {
+    let result = "";
+    for (const piece of pieces) {
+      const trimmed = piece.trim();
+      if (!trimmed) continue;
+      if (result && needsSpace(result[result.length - 1], trimmed[0])) result += " ";
+      result += trimmed;
+    }
+    return normalizeSpacing(result);
+  }
   function findMatches(text) {
     const raw = [];
     if (glossaryRegex) {
@@ -181,15 +222,31 @@
       env.backends.onnx.wasm.numThreads = 1;
     }
     status("正在加载离线翻译模型，请稍候...");
+    const lastProgress = new Map();
     translator = await window.transformers.pipeline("translation", "opus-mt-zh-en", {
       dtype: "q8",
       device: "wasm",
       progress_callback: (p) => {
-        if (p.status === "progress" && p.progress) log(`模型加载 ${p.file || ""} ${Math.round(p.progress)}%`);
+        if (p.status === "progress" && p.progress) {
+          const file = p.file || "";
+          const pct = Math.round(p.progress);
+          const previous = lastProgress.get(file);
+          if (previous === undefined || pct === 100 || pct - previous >= 10) {
+            lastProgress.set(file, pct);
+            log(`模型加载 ${file} ${pct}%`);
+          }
+        }
       },
     });
     log("翻译模型加载完成");
     return translator;
+  }
+  async function translateText(engine, text) {
+    const output = await engine(normalizeForModel(text), {
+      max_new_tokens: 256,
+    });
+    const item = Array.isArray(output) ? output[0] : output;
+    return item && item.translation_text ? item.translation_text : "";
   }
   async function translateLines(lines) {
     const engine = await initTranslator();
@@ -208,22 +265,64 @@
     // This ONNX Marian export mis-generates when a padded batch has mixed lengths;
     // translate one line at a time for correctness (WASM CPU is the bottleneck anyway).
     for (let index = 0; index < unique.length; index++) {
-      const output = await engine(unique[index], {
-        max_new_tokens: 256,
-      });
-      const item = Array.isArray(output) ? output[0] : output;
-      translated.push(item && item.translation_text ? item.translation_text : "");
+      translated.push(await translateText(engine, unique[index]));
       progress(index + 1, unique.length);
     }
     const map = new Map();
-    unique.forEach((protectedLine, index) => map.set(protectedLine, translated[index] || protectedLine));
-    const restored = [];
+    unique.forEach((protectedLine, index) => map.set(protectedLine, translated[index] || ""));
+
+    // First pass: restore placeholders. If the model drops or mangles a placeholder,
+    // fall back to translating the Chinese fragments around fixed English parts and
+    // stitching them back together (same strategy as the desktop version).
+    const restored = new Array(lines.length);
+    const fallbackPlans = new Map();
+    const fallbackUnique = [];
+    const fallbackSeen = new Set();
     for (let i = 0; i < lines.length; i++) {
       const protectedLine = protect(lines[i]).text;
-      const raw = map.get(protectedLine) || lines[i];
+      const raw = map.get(protectedLine) || "";
       const result = restore(raw, mappingByLine[i]);
-      if (!result.ok) log(`占位符还原失败，使用模型原文: ${raw.slice(0, 120)}`);
-      restored.push(result.text);
+      if (result.ok && result.text.trim()) {
+        restored[i] = result.text;
+        continue;
+      }
+      log(`占位符还原失败，改用分段翻译: ${lines[i].slice(0, 80)}`);
+      const plan = [];
+      for (const segment of segmentLine(lines[i])) {
+        if (segment.kind === "term" || segment.kind === "fixed") {
+          plan.push({ kind: "fixed", value: segment.value });
+        } else if (CHINESE_RE.test(segment.value)) {
+          const core = segment.value.trim();
+          if (core) {
+            plan.push({ kind: "translate", value: core });
+            if (!fallbackSeen.has(core)) {
+              fallbackSeen.add(core);
+              fallbackUnique.push(core);
+            }
+          }
+        } else {
+          const fixed = translateCjkPunctuation(segment.value).trim();
+          if (fixed) plan.push({ kind: "fixed", value: fixed });
+        }
+      }
+      fallbackPlans.set(i, plan);
+    }
+    if (fallbackUnique.length) {
+      status(`分段翻译 ${fallbackUnique.length} 条片段...`);
+      const fallbackMap = new Map();
+      for (let index = 0; index < fallbackUnique.length; index++) {
+        fallbackMap.set(fallbackUnique[index], await translateText(engine, fallbackUnique[index]));
+      }
+      for (const [i, plan] of fallbackPlans) {
+        const pieces = plan.map((item) =>
+          item.kind === "translate" ? (fallbackMap.get(item.value) || item.value) : item.value
+        );
+        const stitched = joinFallbackPieces(pieces);
+        restored[i] = stitched || lines[i];
+      }
+    }
+    for (let i = 0; i < lines.length; i++) {
+      if (restored[i] === undefined) restored[i] = lines[i];
     }
     return restored;
   }
