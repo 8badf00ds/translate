@@ -46,6 +46,35 @@ for _name in (
 ):
     VENDOR_FILES[f"vendor/ort-common/esm/{_name}"] = f"{_ORT_COMMON}/dist/esm/{_name}"
 
+EXPECTED_VENDOR_SIZES = {
+    "vendor/exceljs.min.js": 947702,
+    "vendor/ort-common/esm/backend-impl.js": 5339,
+    "vendor/ort-common/esm/backend.js": 184,
+    "vendor/ort-common/esm/env-impl.js": 848,
+    "vendor/ort-common/esm/env.js": 262,
+    "vendor/ort-common/esm/index.js": 1036,
+    "vendor/ort-common/esm/inference-session-impl.js": 8461,
+    "vendor/ort-common/esm/inference-session.js": 348,
+    "vendor/ort-common/esm/onnx-model.js": 145,
+    "vendor/ort-common/esm/onnx-value.js": 145,
+    "vendor/ort-common/esm/tensor-conversion-impl.js": 7938,
+    "vendor/ort-common/esm/tensor-conversion.js": 152,
+    "vendor/ort-common/esm/tensor-factory-impl.js": 11002,
+    "vendor/ort-common/esm/tensor-factory.js": 149,
+    "vendor/ort-common/esm/tensor-impl-type-mapping.js": 2706,
+    "vendor/ort-common/esm/tensor-impl.js": 16091,
+    "vendor/ort-common/esm/tensor-utils-impl.js": 1920,
+    "vendor/ort-common/esm/tensor-utils.js": 147,
+    "vendor/ort-common/esm/tensor.js": 286,
+    "vendor/ort-common/esm/trace.js": 1392,
+    "vendor/ort-common/esm/type-helper.js": 146,
+    "vendor/ort-common/esm/version.js": 287,
+    "vendor/ort-wasm-simd-threaded.jsep.mjs": 44484,
+    "vendor/ort-wasm-simd-threaded.jsep.wasm": 21596019,
+    "vendor/ort/ort.all.min.mjs": 789326,
+    "vendor/transformers.web.min.js": 453561,
+}
+
 
 
 def _configure_console() -> None:
@@ -99,7 +128,8 @@ def prepare_vendor(destination: Path) -> None:
     destination.mkdir(parents=True, exist_ok=True)
     for relative, remote in VENDOR_FILES.items():
         target = destination.parent / relative
-        if target.is_file() and target.stat().st_size > 0:
+        expected = EXPECTED_VENDOR_SIZES.get(relative)
+        if target.is_file() and target.stat().st_size > 0 and (expected is None or target.stat().st_size == expected):
             print(f"[vendor] cached: {relative}")
             continue
         url = VENDOR_BASE + remote
@@ -110,6 +140,10 @@ def prepare_vendor(destination: Path) -> None:
             try:
                 with urllib.request.urlopen(url, timeout=120) as response, open(target, "wb") as out:
                     shutil.copyfileobj(response, out)
+                if expected is not None and target.stat().st_size != expected:
+                    raise IOError(
+                        f"incomplete file: got {target.stat().st_size}, expected {expected}"
+                    )
                 last_error = None
                 break
             except Exception as exc:
@@ -128,6 +162,14 @@ def verify(web_dir: Path) -> None:
     ]
     if missing:
         raise RuntimeError("文件缺失: " + ", ".join(missing))
+    wrong = [
+        f"{relative}={ (web_dir / relative).stat().st_size }/{expected}"
+        for relative, expected in EXPECTED_VENDOR_SIZES.items()
+        if (web_dir / relative).is_file()
+        and (web_dir / relative).stat().st_size != expected
+    ]
+    if wrong:
+        raise RuntimeError("前端文件大小不匹配: " + ", ".join(wrong))
     total = sum(p.stat().st_size for p in web_dir.rglob("*") if p.is_file())
     print(f"[verify] web assets ready: {total / (1024 * 1024):.1f} MB")
 

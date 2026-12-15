@@ -173,6 +173,7 @@ python scripts/build.py --allow-non-windows --no-zip --dist-dir /tmp/translate_d
 `web/` 下是一个纯浏览器方案：**没有任何 exe、没有 Python、没有管理员权限**，翻译在浏览器里用 ONNX Runtime Web + transformers.js 完成。
 
 - 生成资源：`python scripts/prepare_web.py`（下载 `onnx-community/opus-mt-zh-en` 量化 ONNX 模型、transformers.js/ORT Web/ExcelJS 到 `web/vendor` 与 `web/models`，并打包 `dist/ExcelTranslatorWeb.zip`）。
+- 云端打包：GitHub Actions 的 **Build browser offline package**（`.github/workflows/build-web.yml`）支持手动触发，成功后下载 Artifact `ExcelTranslatorWeb`（外层 zip 解压后得到 `ExcelTranslatorWeb.zip`，再解压即可）。
 - 使用：解压 `ExcelTranslatorWeb.zip`，双击 `start_browser.bat`。它只用 Windows 自带 PowerShell 在 `127.0.0.1:8765` 起一个本地静态服务器并打开浏览器（不是 exe）；页面里拖入 xlsx，翻译后由浏览器下载 `<原名>_EN.xlsx`。
 - 页面支持：中文过滤、多行、去重、内置/用户术语表、电话/日期/金额等字面量保护、样式/合并单元格/公式保留（ExcelJS）。
 - POC 限制：ONNX 量化模型质量略低于桌面 CTranslate2 版；该 ONNX 导出混合长度批量解码会退化，目前逐条翻译（WASM CPU 较慢）；图表/图片/透视表不保留；需要本机允许 PowerShell 监听本地端口。
